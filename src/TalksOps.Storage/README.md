@@ -53,6 +53,7 @@ classDiagram
         +GetSettingsAsync(sessionId, cancellationToken)
         +SaveSettingsAsync(settings, cancellationToken)
         +ListBySessionAsync(sessionId, cancellationToken)
+        +GetSummaryAsync(sessionId, cancellationToken)
         +CreateAsync(sessionId, submission, metadata, cancellationToken)
         +ImportSessionAsync(sessionId, settings, feedback, cancellationToken)
     }
@@ -102,6 +103,8 @@ Authentication is selected by the registration overload: Azure uses `DefaultAzur
 ## Session-feedback tables
 
 Feedback settings share the `TalksOps` table. Each settings row uses `feedbacksettings|{sessionId:N}` as its partition key and `{sessionId:N}` as its row key; validity instants are stored in UTC and the selected `TimeZoneId` is retained. Feedback rows use the dedicated `SessionsFeedback` table by default, configurable through `StorageFeedbackTableName`. Their partition key is `feedback|{sessionId:N}` and row key is a unique feedback GUID in `N` format. A row stores both ratings, the optional comment, `FeedbackTimestamp` in UTC, and `MetadataJson` containing request IP and user-agent values for submissions. `FeedbackTimestamp` is separate from Azure Table's reserved `Timestamp` property so imports can preserve the original submission instant; reads fall back to the legacy property for existing rows. Feedback reads query only the session partition and sort by timestamp descending.
+
+For annual summaries, `GetSummaryAsync` reads all pages of the session partition with only the two ratings and comment projected. It counts non-blank comments and computes both averages over every response without rounding or reading metadata or settings. An empty partition returns null; read failures and cancellation propagate.
 
 Settings also retain an internal `EventId` in `N` format, obtained from an ownership-checked speaker request. `GetSessionTitleAsync(sessionId)` resolves the configured session with point reads of its settings, `sessions|{eventId:N}` row, and parent event. It does not depend on the current user and returns only the title, not owner/routing data. Missing settings, missing sessions/events, and legacy settings without an event reference return null; legacy settings need an authorized re-save. The public Functions endpoints apply the validity window separately before exposing this title or accepting a submission.
 
