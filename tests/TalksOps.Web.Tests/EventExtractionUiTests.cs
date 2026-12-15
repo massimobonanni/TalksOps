@@ -84,6 +84,7 @@ public class EventExtractionUiTests
         public Task<SessionProposalDto> ChangeProposalStatusAsync(Guid eventId, Guid proposalId, ChangeProposalStatusRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task DeleteProposalAsync(Guid eventId, Guid proposalId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<CalendarEventDto>> GetCalendarAsync(int year, CancellationToken cancellationToken = default) => Task.FromResult((IReadOnlyList<CalendarEventDto>)Array.Empty<CalendarEventDto>());
+        public Task<IReadOnlyList<FeedbackCalendarItemDto>> GetFeedbackCalendarAsync(int year, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<EventsExportDocument> ExportEventsAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<EventImportResult> ImportEventsAsync(EventsExportDocument document, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<ExtractEventDataResultDto> ExtractEventDataAsync(ExtractEventDataRequest request, CancellationToken cancellationToken = default)

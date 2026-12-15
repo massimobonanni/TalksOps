@@ -189,6 +189,13 @@ public sealed class TalksOpsApiClient(HttpClient httpClient, ICurrentUserContext
             $"api/calendar?year={year}".WithUserId(this.currentUser.UserId), cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<FeedbackCalendarItemDto>> GetFeedbackCalendarAsync(
+        int year,
+        CancellationToken cancellationToken = default) =>
+        this.GetRequiredAsync<IReadOnlyList<FeedbackCalendarItemDto>>(
+            $"api/calendar/feedback?year={year}".WithUserId(this.currentUser.UserId), cancellationToken);
+
+    /// <inheritdoc />
     public Task<EventsExportDocument> ExportEventsAsync(
         DateOnly? from,
         DateOnly? to,

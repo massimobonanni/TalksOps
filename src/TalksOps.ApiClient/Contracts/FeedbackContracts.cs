@@ -1,5 +1,11 @@
 namespace TalksOps.ApiClient.Contracts;
 
+/// <summary>Annual feedback summary for a session, identified by its proposal ID.</summary>
+public sealed record FeedbackCalendarItemDto(
+    Guid EventId, Guid ProposalId, string EventName, string SessionTitle,
+    DateOnly StartDate, DateOnly EndDate, int FeedbackCount, int CommentCount,
+    double AverageSessionRating, double AverageSpeakerRating);
+
 /// <summary>The speaker-visible feedback configuration, without internal routing data.</summary>
 public sealed record FeedbackSettingsDto(
     Guid SessionId, DateTimeOffset ValidFrom, DateTimeOffset ValidTo, string TimeZoneId);

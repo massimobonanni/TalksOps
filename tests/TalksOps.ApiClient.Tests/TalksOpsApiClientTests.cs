@@ -11,6 +11,91 @@ namespace TalksOps.ApiClient.Tests;
 public sealed class TalksOpsApiClientTests
 {
     [Fact]
+    public async Task GetFeedbackCalendarAsync_UsesCurrentUserAndDeserializesSummaries()
+    {
+        var eventId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var proposalId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var handler = new RecordingHandler(_ => JsonResponse("""
+            [{
+              "eventId":"11111111-1111-1111-1111-111111111111",
+              "proposalId":"22222222-2222-2222-2222-222222222222",
+              "eventName":"Conference",
+              "sessionTitle":"Talk",
+              "startDate":"2026-12-31",
+              "endDate":"2027-01-02",
+              "feedbackCount":2,
+              "commentCount":1,
+              "averageSessionRating":7.5,
+              "averageSpeakerRating":9.25
+            }]
+            """));
+        var client = CreateClient(handler, "speaker + &/1");
+
+        var item = Assert.Single(await client.GetFeedbackCalendarAsync(2026));
+
+        Assert.Equal(HttpMethod.Get, handler.Method);
+        var uri = new Uri(handler.RequestUri);
+        Assert.Equal("/api/calendar/feedback", uri.AbsolutePath);
+        Assert.Equal("?year=2026&userId=speaker%20%2B%20%26%2F1", uri.Query);
+        Assert.Equal(eventId, item.EventId);
+        Assert.Equal(proposalId, item.ProposalId);
+        Assert.Equal("Conference", item.EventName);
+        Assert.Equal("Talk", item.SessionTitle);
+        Assert.Equal(new DateOnly(2026, 12, 31), item.StartDate);
+        Assert.Equal(new DateOnly(2027, 1, 2), item.EndDate);
+        Assert.Equal(2, item.FeedbackCount);
+        Assert.Equal(1, item.CommentCount);
+        Assert.Equal(7.5, item.AverageSessionRating);
+        Assert.Equal(9.25, item.AverageSpeakerRating);
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(item, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(
+            ["eventId", "proposalId", "eventName", "sessionTitle", "startDate", "endDate",
+             "feedbackCount", "commentCount", "averageSessionRating", "averageSpeakerRating"],
+            json.RootElement.EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    public async Task GetFeedbackCalendarAsync_ReturnsEmptyArray()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse("[]"));
+
+        Assert.Empty(await CreateClient(handler, "speaker").GetFeedbackCalendarAsync(2026));
+    }
+
+    [Fact]
+    public async Task GetFeedbackCalendarAsync_RejectsNullResponse()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse("null"));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler, "speaker").GetFeedbackCalendarAsync(2026));
+    }
+
+    [Fact]
+    public async Task GetFeedbackCalendarAsync_PreservesHttpError()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler, "speaker").GetFeedbackCalendarAsync(2026));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetFeedbackCalendarAsync_PropagatesCancellation()
+    {
+        var handler = new CancellableHandler();
+        using var cancellation = new CancellationTokenSource();
+        var pending = CreateClient(handler, "speaker").GetFeedbackCalendarAsync(2026, cancellation.Token);
+        await handler.Started.Task;
+
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
+    [Fact]
     public async Task FeedbackSpeakerReads_UseProposalRoutesAndCurrentUser()
     {
         var eventId = Guid.NewGuid();
@@ -441,6 +526,19 @@ public sealed class TalksOpsApiClientTests
     private sealed class StubCurrentUserContext(string userId) : ICurrentUserContext
     {
         public string UserId { get; } = userId;
+    }
+
+    private sealed class CancellableHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            this.Started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("The request should have been canceled.");
+        }
     }
 
     private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
