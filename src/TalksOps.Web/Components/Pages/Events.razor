@@ -370,13 +370,31 @@ else
         this.ErrorMessage = null;
         try
         {
-            var result = await this.Api.SearchEventsAsync(new EventSearchRequest(year, NullIfEmpty(this.SearchName), NullIfEmpty(this.SearchLocation)));
-            if (requestVersion != this.EventSearchRequestVersion)
+            const int pageSize = 100;
+            var request = new EventSearchRequest(year, NullIfEmpty(this.SearchName), NullIfEmpty(this.SearchLocation), PageSize: pageSize);
+            var items = new List<EventDto>();
+            var page = 1;
+            int totalCount;
+            do
             {
-                return;
-            }
+                var result = await this.Api.SearchEventsAsync(request with { Page = page });
+                if (requestVersion != this.EventSearchRequestVersion)
+                {
+                    return;
+                }
 
-            this.EventItems = result.Items.ToList();
+                totalCount = result.TotalCount;
+                if (result.Items.Count == 0 && items.Count < totalCount)
+                {
+                    throw new InvalidOperationException("The event search returned an incomplete page.");
+                }
+
+                items.AddRange(result.Items);
+                page++;
+            }
+            while (items.Count < totalCount);
+
+            this.EventItems = items;
             this.ProposalStatuses.Clear();
             this.Proposals.Clear();
             if (!this.EventItems.Any(eventItem => eventItem.Id == this.ExpandedEventId))
