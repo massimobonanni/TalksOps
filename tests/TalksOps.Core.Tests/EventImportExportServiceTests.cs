@@ -497,6 +497,9 @@ public sealed class EventImportExportServiceTests
                 .OrderByDescending(value => value.Timestamp)
                 .ToArray());
 
+        public Task<SessionFeedbackSummary?> GetSummaryAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<SessionFeedback> CreateAsync(
             Guid sessionId,
             SessionFeedbackSubmission submission,
