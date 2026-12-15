@@ -1,0 +1,114 @@
+@page "/feedback"
+@attribute [Authorize]
+@inject ITalksOpsApiClient Api
+
+<PageTitle>Feedback | TalksOps</PageTitle>
+
+<div class="page-heading">
+    <div><p class="eyebrow">YEAR AT A GLANCE</p><h1>Feedback</h1></div>
+    <div class="year-control">
+        <button type="button" class="icon-button" aria-label="Previous year" disabled="@(this.Year == 1)" @onclick="() => ChangeYearAsync(-1)">&larr;</button>
+        <strong>@this.Year</strong>
+        <button type="button" class="icon-button" aria-label="Next year" disabled="@(this.Year == 9999)" @onclick="() => ChangeYearAsync(1)">&rarr;</button>
+    </div>
+</div>
+
+@if (this.IsLoading)
+{
+    <p class="empty-state" role="status">Loading feedback...</p>
+}
+else if (this.ErrorMessage is not null)
+{
+    <div class="notice notice-error" role="alert">@this.ErrorMessage</div>
+    <button type="button" class="button button-secondary" @onclick="LoadAsync">Retry</button>
+}
+else if (this.Items.Count == 0)
+{
+    <section class="empty-state" role="status"><h2>No feedback in @this.Year</h2><p>Sessions with feedback in this year will appear here.</p></section>
+}
+else
+{
+    <div class="calendar-months feedback-calendar-months">
+        @foreach (var monthNumber in Enumerable.Range(1, 12))
+        {
+            var monthItems = this.Items.Where(item => item.StartDate.Month == monthNumber).ToArray();
+            <section class="calendar-month">
+                <h2>@CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(monthNumber)</h2>
+                @if (monthItems.Length == 0)
+                {
+                    <p class="month-empty">No feedback</p>
+                }
+                else
+                {
+                    @foreach (var item in monthItems)
+                    {
+                        <article class="calendar-event feedback-calendar-item" @key="item.ProposalId">
+                            <span class="calendar-date">@item.StartDate.ToString("MMM d", CultureInfo.InvariantCulture)@(item.EndDate != item.StartDate ? $" - {item.EndDate.ToString("MMM d", CultureInfo.InvariantCulture)}" : string.Empty)</span>
+                            <div class="feedback-calendar-title">
+                                <h3>@item.SessionTitle</h3>
+                                <p>@item.EventName</p>
+                            </div>
+                            <dl class="feedback-summary" aria-label="Feedback summary">
+                                <div><dt>Feedback count</dt><dd>@item.FeedbackCount</dd><dt>With comments</dt><dd>@item.CommentCount</dd></div>
+                                <div><dt>Session average (out of 10)</dt><dd>@item.AverageSessionRating.ToString("0.0", CultureInfo.InvariantCulture)</dd></div>
+                                <div><dt>Speaker average (out of 10)</dt><dd>@item.AverageSpeakerRating.ToString("0.0", CultureInfo.InvariantCulture)</dd></div>
+                            </dl>
+                            <div class="feedback-calendar-action"><FeedbackManagementLink EventId="item.EventId" ProposalId="item.ProposalId" /></div>
+                        </article>
+                    }
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private int Year = DateTime.Today.Year;
+    private IReadOnlyList<FeedbackCalendarItemDto> Items = [];
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private int requestVersion;
+
+    protected override Task OnInitializedAsync() => this.LoadAsync();
+
+    private async Task ChangeYearAsync(int offset)
+    {
+        if (this.Year + offset is < 1 or > 9999)
+        {
+            return;
+        }
+
+        this.Year += offset;
+        await this.LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++this.requestVersion;
+        var year = this.Year;
+        this.IsLoading = true;
+        this.ErrorMessage = null;
+        try
+        {
+            var items = await this.Api.GetFeedbackCalendarAsync(year);
+            if (version == this.requestVersion)
+            {
+                this.Items = items;
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException or IOException)
+        {
+            if (version == this.requestVersion)
+            {
+                this.ErrorMessage = $"Unable to load feedback. {exception.Message}";
+            }
+        }
+        finally
+        {
+            if (version == this.requestVersion)
+            {
+                this.IsLoading = false;
+            }
+        }
+    }
+}
