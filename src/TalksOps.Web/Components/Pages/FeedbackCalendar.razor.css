@@ -1,0 +1,17 @@
+.feedback-calendar-months { grid-template-columns: minmax(0, 1fr); }
+.feedback-calendar-item { grid-template-columns: minmax(85px, auto) minmax(0, 1fr) minmax(0, 1.5fr) auto; }
+.feedback-calendar-title { min-width: 0; overflow-wrap: anywhere; }
+.feedback-calendar-title p { margin: .25rem 0 0; color: var(--muted); font-size: .85rem; }
+.feedback-calendar-item .feedback-summary { min-width: 0; margin: 0; gap: .5rem; }
+.feedback-calendar-item .feedback-summary > div { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+    .feedback-calendar-item { grid-template-columns: minmax(85px, auto) minmax(0, 1fr) auto; }
+    .feedback-calendar-item .feedback-summary { grid-column: 1 / -1; grid-row: 2; }
+}
+
+@media (max-width: 480px) {
+    .feedback-calendar-item { grid-template-columns: minmax(0, 1fr) auto; }
+    .feedback-calendar-item .calendar-date { grid-column: 1 / -1; }
+    .feedback-calendar-item .feedback-summary { grid-row: 3; grid-template-columns: minmax(0, 1fr); }
+}

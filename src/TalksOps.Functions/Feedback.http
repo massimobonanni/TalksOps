@@ -4,6 +4,10 @@
 @eventId = 00000000-0000-0000-0000-000000000001
 @proposalId = 00000000-0000-0000-0000-000000000002
 
+### Annual summaries for the owning speaker (200 array; 400 for an invalid year or user)
+GET {{baseUrl}}/api/calendar/feedback?year=2026&userId={{userId}}
+x-functions-key: {{functionKey}}
+
 ### Add exported feedback to an owned session (200 with feedbackImported; 404 if not owned)
 POST {{baseUrl}}/api/events/{{eventId}}/proposals/{{proposalId}}/feedback/import
 x-functions-key: {{functionKey}}

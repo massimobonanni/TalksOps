@@ -109,6 +109,46 @@ public sealed class AzureTableStorageFeedbackService(
     }
 
     /// <inheritdoc />
+    public async Task<SessionFeedbackSummary?> GetSummaryAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateSessionId(sessionId);
+
+        var feedbackCount = 0;
+        var commentCount = 0;
+        double sessionRatingTotal = 0;
+        double speakerRatingTotal = 0;
+
+        await foreach (var entity in this.feedbackTable.QueryAsync<TableEntity>(
+            TableClient.CreateQueryFilter($"PartitionKey eq {FeedbackPartitionKey(sessionId)}"),
+            select:
+            [
+                nameof(SessionFeedback.SessionRating),
+                nameof(SessionFeedback.SpeakerRating),
+                nameof(SessionFeedback.Comment)
+            ],
+            cancellationToken: cancellationToken))
+        {
+            feedbackCount++;
+            sessionRatingTotal += entity.GetInt32(nameof(SessionFeedback.SessionRating))!.Value;
+            speakerRatingTotal += entity.GetInt32(nameof(SessionFeedback.SpeakerRating))!.Value;
+            if (!string.IsNullOrWhiteSpace(entity.GetString(nameof(SessionFeedback.Comment))))
+            {
+                commentCount++;
+            }
+        }
+
+        return feedbackCount == 0 ? null : new SessionFeedbackSummary
+        {
+            FeedbackCount = feedbackCount,
+            CommentCount = commentCount,
+            AverageSessionRating = sessionRatingTotal / feedbackCount,
+            AverageSpeakerRating = speakerRatingTotal / feedbackCount
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<SessionFeedback> CreateAsync(
         Guid sessionId,
         SessionFeedbackSubmission submission,

@@ -280,6 +280,105 @@ public sealed class AzureTableStorageFeedbackServiceTests
         Assert.All(feedback, value => Assert.Equal("192.0.2.1", value.Metadata.IpAddress));
     }
 
+    [Fact]
+    public async Task GetSummaryAsync_EmptyPartitionReturnsNull()
+    {
+        var feedbackTable = new RecordingTableClient();
+        var eventTable = new RecordingTableClient();
+        var service = new AzureTableStorageFeedbackService(eventTable, feedbackTable);
+        var sessionId = Guid.NewGuid();
+
+        var summary = await service.GetSummaryAsync(sessionId);
+
+        Assert.Null(summary);
+        Assert.Equal($"PartitionKey eq 'feedback|{sessionId:N}'", feedbackTable.QueryFilter);
+        Assert.Empty(eventTable.PointReads);
+        Assert.Null(eventTable.QueryFilter);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_AggregatesEveryPageUsingOnlyProjectedFields()
+    {
+        var sessionId = Guid.NewGuid();
+        var ratings = new (int Session, int Speaker, string? Comment)[]
+        {
+            (8, 10, null), (7, 9, ""), (9, 8, "   "),
+            (10, 7, "Helpful"), (5, 6, " More detail "), (8, 9, "\t")
+        };
+        var entities = ratings.Select((rating, index) =>
+        {
+            var entity = new TableEntity($"feedback|{sessionId:N}", index.ToString())
+            {
+                [nameof(SessionFeedback.SessionRating)] = rating.Session,
+                [nameof(SessionFeedback.SpeakerRating)] = rating.Speaker,
+                ["MetadataJson"] = "invalid metadata"
+            };
+            if (rating.Comment is not null)
+            {
+                entity[nameof(SessionFeedback.Comment)] = rating.Comment;
+            }
+
+            return entity;
+        }).ToArray();
+        var feedbackTable = new RecordingTableClient(entities) { PageSize = 2 };
+        var eventTable = new RecordingTableClient();
+        var service = new AzureTableStorageFeedbackService(eventTable, feedbackTable);
+
+        var summary = await service.GetSummaryAsync(sessionId);
+
+        Assert.NotNull(summary);
+        Assert.Equal(6, summary.FeedbackCount);
+        Assert.Equal(2, summary.CommentCount);
+        Assert.Equal(47d / 6, summary.AverageSessionRating);
+        Assert.Equal(49d / 6, summary.AverageSpeakerRating);
+        Assert.Equal($"PartitionKey eq 'feedback|{sessionId:N}'", feedbackTable.QueryFilter);
+        Assert.NotNull(feedbackTable.QuerySelect);
+        Assert.Equal(
+            [nameof(SessionFeedback.SessionRating), nameof(SessionFeedback.SpeakerRating), nameof(SessionFeedback.Comment)],
+            feedbackTable.QuerySelect);
+        Assert.Empty(eventTable.PointReads);
+        Assert.Null(eventTable.QueryFilter);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_RejectsEmptySessionIdBeforeQuerying()
+    {
+        var feedbackTable = new RecordingTableClient();
+        var service = new AzureTableStorageFeedbackService(new RecordingTableClient(), feedbackTable);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GetSummaryAsync(Guid.Empty));
+
+        Assert.Null(feedbackTable.QueryFilter);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_PropagatesErrorsDuringPagination()
+    {
+        var sessionId = Guid.NewGuid();
+        var entity = CreateFeedbackEntity(sessionId, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var failure = new InvalidOperationException("Page read failed.");
+        var feedbackTable = new RecordingTableClient(entity) { AfterFirstPage = () => throw failure };
+        var service = new AzureTableStorageFeedbackService(new RecordingTableClient(), feedbackTable);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetSummaryAsync(sessionId));
+
+        Assert.Same(failure, thrown);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_PropagatesCancellationDuringPagination()
+    {
+        var sessionId = Guid.NewGuid();
+        var entity = CreateFeedbackEntity(sessionId, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        using var cancellation = new CancellationTokenSource();
+        var feedbackTable = new RecordingTableClient(entity) { AfterFirstPage = cancellation.Cancel };
+        var service = new AzureTableStorageFeedbackService(new RecordingTableClient(), feedbackTable);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetSummaryAsync(sessionId, cancellation.Token));
+
+        Assert.Equal(cancellation.Token, feedbackTable.QueryCancellationToken);
+    }
+
     private static TableEntity CreateFeedbackEntity(Guid sessionId, Guid id, DateTimeOffset timestamp) => new(
         $"feedback|{sessionId:N}",
         id.ToString("N"))
@@ -298,6 +397,14 @@ public sealed class AzureTableStorageFeedbackServiceTests
         public List<TableEntity> UpsertedEntities { get; } = [];
 
         public string? QueryFilter { get; private set; }
+
+        public string[]? QuerySelect { get; private set; }
+
+        public CancellationToken QueryCancellationToken { get; private set; }
+
+        public int PageSize { get; init; } = int.MaxValue;
+
+        public Action? AfterFirstPage { get; init; }
 
         public List<(string PartitionKey, string RowKey)> PointReads { get; } = [];
 
@@ -334,8 +441,35 @@ public sealed class AzureTableStorageFeedbackServiceTests
             CancellationToken cancellationToken = default)
         {
             this.QueryFilter = filter;
-            var entities = queryEntities.Cast<T>().ToArray();
-            return AsyncPageable<T>.FromPages([Page<T>.FromValues(entities, null, null!)]);
+            this.QuerySelect = select?.ToArray();
+            this.QueryCancellationToken = cancellationToken;
+            var pages = queryEntities.Cast<T>().Chunk(this.PageSize)
+                .Select((entities, index) => Page<T>.FromValues(entities, index.ToString(), null!))
+                .ToArray();
+            return new RecordingPageable<T>(pages, cancellationToken, this.AfterFirstPage);
+        }
+    }
+
+    private sealed class RecordingPageable<T>(
+        IReadOnlyList<Page<T>> pages,
+        CancellationToken cancellationToken,
+        Action? afterFirstPage) : AsyncPageable<T> where T : notnull
+    {
+        public override async IAsyncEnumerable<Page<T>> AsPages(
+            string? continuationToken = null,
+            int? pageSizeHint = null)
+        {
+            await Task.Yield();
+            for (var index = 0; index < pages.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return pages[index];
+                if (index == 0)
+                {
+                    afterFirstPage?.Invoke();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
         }
     }
 

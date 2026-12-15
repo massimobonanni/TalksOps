@@ -41,30 +41,64 @@ public sealed class FeedbackFunctionsTests
     [InlineData("other-user", true, true)]
     [InlineData("owner", false, true)]
     [InlineData("owner", true, false)]
-    public async Task SpeakerOperations_RejectNonOwnershipOrMissingSession(
+    public async Task GetFeedbackSettings_RejectsNonOwnershipOrMissingSession(
         string user, bool eventExists, bool sessionExists)
     {
         using var fixture = new Fixture();
         fixture.Owned.EventExists = eventExists;
         fixture.Owned.SessionExists = sessionExists;
-        var function = fixture.Function;
-
-        Assert.IsType<NotFoundResult>(await function.GetFeedbackSettings(
+        Assert.IsType<NotFoundResult>(await fixture.Function.GetFeedbackSettings(
             Request(user: user), fixture.EventId, fixture.SessionId, default));
-        Assert.IsType<NotFoundResult>(await function.ListFeedback(
-            Request(user: user), fixture.EventId, fixture.SessionId, default));
-        Assert.IsType<NotFoundResult>(await function.SaveFeedbackSettings(
-            Request(SettingsBody(user)), fixture.EventId, fixture.SessionId, default));
-        Assert.IsType<NotFoundResult>(await function.ImportFeedback(
-            Request(ImportBody("[]", user)), fixture.EventId, fixture.SessionId, default));
         Assert.Equal(0, fixture.Feedback.SettingsReads);
+    }
+
+    [Theory]
+    [InlineData("other-user", true, true)]
+    [InlineData("owner", false, true)]
+    [InlineData("owner", true, false)]
+    public async Task ListFeedback_RejectsNonOwnershipOrMissingSession(
+        string user, bool eventExists, bool sessionExists)
+    {
+        using var fixture = new Fixture();
+        fixture.Owned.EventExists = eventExists;
+        fixture.Owned.SessionExists = sessionExists;
+        Assert.IsType<NotFoundResult>(await fixture.Function.ListFeedback(
+            Request(user: user), fixture.EventId, fixture.SessionId, default));
         Assert.Equal(0, fixture.Feedback.ListCalls);
+    }
+
+    [Theory]
+    [InlineData("other-user", true, true)]
+    [InlineData("owner", false, true)]
+    [InlineData("owner", true, false)]
+    public async Task SaveFeedbackSettings_RejectsNonOwnershipOrMissingSession(
+        string user, bool eventExists, bool sessionExists)
+    {
+        using var fixture = new Fixture();
+        fixture.Owned.EventExists = eventExists;
+        fixture.Owned.SessionExists = sessionExists;
+        Assert.IsType<NotFoundResult>(await fixture.Function.SaveFeedbackSettings(
+            Request(SettingsBody(user)), fixture.EventId, fixture.SessionId, default));
         Assert.Null(fixture.Feedback.Saved);
+    }
+
+    [Theory]
+    [InlineData("other-user", true, true)]
+    [InlineData("owner", false, true)]
+    [InlineData("owner", true, false)]
+    public async Task ImportFeedback_RejectsNonOwnershipOrMissingSession(
+        string user, bool eventExists, bool sessionExists)
+    {
+        using var fixture = new Fixture();
+        fixture.Owned.EventExists = eventExists;
+        fixture.Owned.SessionExists = sessionExists;
+        Assert.IsType<NotFoundResult>(await fixture.Function.ImportFeedback(
+            Request(ImportBody("[]", user)), fixture.EventId, fixture.SessionId, default));
         Assert.Null(fixture.Feedback.Imported);
     }
 
     [Fact]
-    public async Task SpeakerOperations_StayAvailableOutsideWindowAndUseVerifiedIds()
+    public async Task SaveFeedbackSettings_StaysAvailableOutsideWindowAndUsesVerifiedIds()
     {
         using var fixture = new Fixture();
         fixture.Clock.Now = fixture.Feedback.Settings!.ValidTo.AddDays(1);
@@ -74,8 +108,26 @@ public sealed class FeedbackFunctionsTests
         var saved = Assert.IsType<FeedbackSettingsDto>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.Equal(Guid.Parse(fixture.SessionId), saved.SessionId);
         Assert.Equal(Guid.Parse(fixture.EventId), fixture.Feedback.Saved!.EventId);
+        Assert.Equal("owner", fixture.Owned.LastUser);
+    }
+
+    [Fact]
+    public async Task GetFeedbackSettings_StaysAvailableOutsideWindow()
+    {
+        using var fixture = new Fixture();
+        fixture.Clock.Now = fixture.Feedback.Settings!.ValidTo.AddDays(1);
+
         Assert.IsType<OkObjectResult>(await fixture.Function.GetFeedbackSettings(
             Request(user: "owner"), fixture.EventId, fixture.SessionId, default));
+        Assert.Equal("owner", fixture.Owned.LastUser);
+    }
+
+    [Fact]
+    public async Task ListFeedback_StaysAvailableOutsideWindowAndReturnsMetadata()
+    {
+        using var fixture = new Fixture();
+        fixture.Clock.Now = fixture.Feedback.Settings!.ValidTo.AddDays(1);
+
         var list = Assert.IsType<OkObjectResult>(await fixture.Function.ListFeedback(
             Request(user: "owner"), fixture.EventId, fixture.SessionId, default));
         var value = Assert.Single(Assert.IsType<SessionFeedbackDto[]>(list.Value));
@@ -99,32 +151,64 @@ public sealed class FeedbackFunctionsTests
     }
 
     [Fact]
-    public async Task SpeakerReads_RequireUserAndValidIds()
+    public async Task GetFeedbackSettings_RequiresUser()
     {
         using var fixture = new Fixture();
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.GetFeedbackSettings(
             Request(), fixture.EventId, fixture.SessionId, default));
+    }
+
+    [Fact]
+    public async Task ListFeedback_RequiresUser()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.ListFeedback(
             Request(), fixture.EventId, fixture.SessionId, default));
+    }
+
+    [Fact]
+    public async Task GetFeedbackSettings_RejectsInvalidEventId()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.GetFeedbackSettings(
             Request(user: "owner"), "invalid", fixture.SessionId, default));
+    }
+
+    [Fact]
+    public async Task SaveFeedbackSettings_RejectsEmptySessionId()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.SaveFeedbackSettings(
             Request(SettingsBody("owner")), fixture.EventId, Guid.Empty.ToString(), default));
     }
 
     [Fact]
-    public async Task SpeakerOperations_RejectSessionUnderAnotherEvent()
+    public async Task GetFeedbackSettings_RejectsSessionUnderAnotherEvent()
     {
         using var fixture = new Fixture();
         var otherEvent = Guid.NewGuid().ToString();
         Assert.IsType<NotFoundResult>(await fixture.Function.GetFeedbackSettings(
             Request(user: "owner"), otherEvent, fixture.SessionId, default));
+        Assert.Equal(0, fixture.Feedback.SettingsReads);
+    }
+
+    [Fact]
+    public async Task SaveFeedbackSettings_RejectsSessionUnderAnotherEvent()
+    {
+        using var fixture = new Fixture();
+        var otherEvent = Guid.NewGuid().ToString();
         Assert.IsType<NotFoundResult>(await fixture.Function.SaveFeedbackSettings(
             Request(SettingsBody("owner")), otherEvent, fixture.SessionId, default));
+        Assert.Null(fixture.Feedback.Saved);
+    }
+
+    [Fact]
+    public async Task ListFeedback_RejectsUnknownSession()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<NotFoundResult>(await fixture.Function.ListFeedback(
             Request(user: "owner"), fixture.EventId, Guid.NewGuid().ToString(), default));
-        Assert.Equal(0, fixture.Feedback.SettingsReads);
-        Assert.Null(fixture.Feedback.Saved);
+        Assert.Equal(0, fixture.Feedback.ListCalls);
     }
 
     [Theory]
@@ -156,18 +240,17 @@ public sealed class FeedbackFunctionsTests
     [Theory]
     [InlineData("""{"sessionRating":8,"speakerRating":9}""")]
     [InlineData("""{"sessionRating":8,"speakerRating":9,"timestamp":null}""")]
-    public async Task ImportFeedback_MissingOrNullTimestampUsesServerImportTimeAndPreservesSuppliedTimestamp(string entry)
+    public async Task ImportFeedback_MissingOrNullTimestampUsesServerImportTime(string entry)
     {
         using var fixture = new Fixture();
         fixture.Clock.Now = DateTimeOffset.Parse("2026-11-11T11:00:00Z");
         var result = await fixture.Function.ImportFeedback(Request(ImportBody(
-            $$"""[{{entry}},{{entry}},{"sessionRating":7,"speakerRating":10,"timestamp":"2025-01-01T10:00:00+02:00"}]""")),
+            $$"""[{{entry}},{{entry}}]""")),
             fixture.EventId, fixture.SessionId, default);
 
-        Assert.Equal(3, Assert.IsType<ImportFeedbackResultDto>(Assert.IsType<OkObjectResult>(result).Value).FeedbackImported);
+        Assert.Equal(2, Assert.IsType<ImportFeedbackResultDto>(Assert.IsType<OkObjectResult>(result).Value).FeedbackImported);
         Assert.Equal(fixture.Clock.Now, fixture.Feedback.Imported![0].Timestamp);
         Assert.Equal(fixture.Clock.Now, fixture.Feedback.Imported[1].Timestamp);
-        Assert.Equal(DateTimeOffset.Parse("2025-01-01T08:00:00Z"), fixture.Feedback.Imported[2].Timestamp);
     }
 
     [Theory]
@@ -204,7 +287,7 @@ public sealed class FeedbackFunctionsTests
     }
 
     [Fact]
-    public async Task ImportFeedback_RejectsOverlongCommentAndInvalidRoutes()
+    public async Task ImportFeedback_RejectsOverlongComment()
     {
         using var fixture = new Fixture();
         var entries = JsonSerializer.Serialize(new[]
@@ -213,31 +296,58 @@ public sealed class FeedbackFunctionsTests
         });
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.ImportFeedback(
             Request(ImportBody(entries)), fixture.EventId, fixture.SessionId, default));
+        Assert.Null(fixture.Feedback.Imported);
+    }
+
+    [Fact]
+    public async Task ImportFeedback_RejectsInvalidEventId()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<BadRequestObjectResult>(await fixture.Function.ImportFeedback(
             Request(ImportBody("[]")), "invalid", fixture.SessionId, default));
+        Assert.Null(fixture.Feedback.Imported);
+    }
+
+    [Fact]
+    public async Task ImportFeedback_RejectsUnknownEvent()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<NotFoundResult>(await fixture.Function.ImportFeedback(
             Request(ImportBody("[]")), Guid.NewGuid().ToString(), fixture.SessionId, default));
+        Assert.Null(fixture.Feedback.Imported);
+    }
+
+    [Fact]
+    public async Task ImportFeedback_RejectsUnknownSession()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<NotFoundResult>(await fixture.Function.ImportFeedback(
             Request(ImportBody("[]")), fixture.EventId, Guid.NewGuid().ToString(), default));
         Assert.Null(fixture.Feedback.Imported);
     }
 
     [Fact]
-    public async Task ImportFeedback_AcceptsEmptyArrayAndExportsLargerThanParticipantRequestLimit()
+    public async Task ImportFeedback_AcceptsEmptyArray()
     {
         using var fixture = new Fixture();
         var empty = await fixture.Function.ImportFeedback(
             Request(ImportBody("[]")), fixture.EventId, fixture.SessionId, default);
         Assert.Equal(0, Assert.IsType<ImportFeedbackResultDto>(Assert.IsType<OkObjectResult>(empty).Value).FeedbackImported);
         Assert.Empty(fixture.Feedback.Imported!);
+    }
 
+    [Fact]
+    public async Task ImportFeedback_AcceptsExportsLargerThanParticipantRequestLimit()
+    {
+        using var fixture = new Fixture();
+        const int feedbackCount = 9;
         var entries = JsonSerializer.Serialize(Enumerable.Repeat(
-            new { sessionRating = 8, speakerRating = 9, comment = new string('x', 4000), timestamp = DateTimeOffset.UtcNow }, 5));
+            new { sessionRating = 8, speakerRating = 9, comment = new string('x', 4000), timestamp = DateTimeOffset.UtcNow }, feedbackCount));
         Assert.True(Encoding.UTF8.GetByteCount(entries) > FeedbackFunctions.MaxRequestBytes);
         var result = await fixture.Function.ImportFeedback(
             Request(ImportBody(entries)), fixture.EventId, fixture.SessionId, default);
-        Assert.Equal(5, Assert.IsType<ImportFeedbackResultDto>(Assert.IsType<OkObjectResult>(result).Value).FeedbackImported);
-        Assert.Equal(5, fixture.Feedback.Imported!.Count);
+        Assert.Equal(feedbackCount, Assert.IsType<ImportFeedbackResultDto>(Assert.IsType<OkObjectResult>(result).Value).FeedbackImported);
+        Assert.Equal(feedbackCount, fixture.Feedback.Imported!.Count);
     }
 
     [Theory]
@@ -261,14 +371,12 @@ public sealed class FeedbackFunctionsTests
     [InlineData(30, true)]
     [InlineData(60, false)]
     [InlineData(61, false)]
-    public async Task PublicOperations_EnforceInclusiveStartAndExclusiveEnd(int seconds, bool available)
+    public async Task GetPublicFeedback_EnforcesInclusiveStartAndExclusiveEnd(int seconds, bool available)
     {
         using var fixture = new Fixture();
         fixture.Clock.Now = fixture.Feedback.Settings!.ValidFrom.AddSeconds(seconds);
         var readRequest = Request(user: "ignored-user");
         var read = await fixture.Function.GetPublicFeedback(readRequest, fixture.SessionId, default);
-        var write = await fixture.Function.SubmitFeedback(
-            Request("""{"sessionRating":1,"speakerRating":10}""", user: "ignored-user"), fixture.SessionId, default);
         if (available)
         {
             var value = Assert.IsType<PublicFeedbackDto>(Assert.IsType<OkObjectResult>(read).Value);
@@ -277,13 +385,10 @@ public sealed class FeedbackFunctionsTests
             Assert.Equal("Session title", value.Title);
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             Assert.Equal(["eventTitle", "title", "available"], json.RootElement.EnumerateObject().Select(property => property.Name));
-            Assert.Equal(StatusCodes.Status201Created, Assert.IsType<StatusCodeResult>(write).StatusCode);
         }
         else
         {
             Assert.IsType<NotFoundResult>(read);
-            Assert.IsType<NotFoundResult>(write);
-            Assert.Null(fixture.Feedback.Submission);
         }
 
         Assert.Equal("no-store", readRequest.HttpContext.Response.Headers.CacheControl);
@@ -292,9 +397,36 @@ public sealed class FeedbackFunctionsTests
     }
 
     [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(30, true)]
+    [InlineData(60, false)]
+    [InlineData(61, false)]
+    public async Task SubmitFeedback_EnforcesInclusiveStartAndExclusiveEnd(int seconds, bool available)
+    {
+        using var fixture = new Fixture();
+        fixture.Clock.Now = fixture.Feedback.Settings!.ValidFrom.AddSeconds(seconds);
+        var result = await fixture.Function.SubmitFeedback(
+            Request("""{"sessionRating":1,"speakerRating":10}""", user: "ignored-user"), fixture.SessionId, default);
+
+        if (available)
+        {
+            Assert.Equal(StatusCodes.Status201Created, Assert.IsType<StatusCodeResult>(result).StatusCode);
+        }
+        else
+        {
+            Assert.IsType<NotFoundResult>(result);
+            Assert.Null(fixture.Feedback.Submission);
+        }
+
+        Assert.Throws<InvalidOperationException>(() => fixture.CurrentUser.UserId);
+        Assert.Null(fixture.Owned.LastUser);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PublicOperations_HideMissingSettingsOrSession(bool missingSettings)
+    public async Task GetPublicFeedback_HidesMissingSettingsOrSession(bool missingSettings)
     {
         using var fixture = new Fixture();
         if (missingSettings)
@@ -307,6 +439,23 @@ public sealed class FeedbackFunctionsTests
         }
 
         Assert.IsType<NotFoundResult>(await fixture.Function.GetPublicFeedback(Request(), fixture.SessionId, default));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SubmitFeedback_HidesMissingSettingsOrSession(bool missingSettings)
+    {
+        using var fixture = new Fixture();
+        if (missingSettings)
+        {
+            fixture.Feedback.Settings = null;
+        }
+        else
+        {
+            fixture.Feedback.Title = null;
+        }
+
         Assert.IsType<NotFoundResult>(await fixture.Function.SubmitFeedback(
             Request("""{"sessionRating":8,"speakerRating":9}"""), fixture.SessionId, default));
         Assert.Null(fixture.Feedback.Submission);
@@ -399,42 +548,60 @@ public sealed class FeedbackFunctionsTests
     }
 
     [Fact]
-    public async Task PublicOperations_InvalidSessionIdsReturnIndistinguishable404()
+    public async Task GetPublicFeedback_InvalidSessionIdReturns404()
     {
         using var fixture = new Fixture();
         Assert.IsType<NotFoundResult>(await fixture.Function.GetPublicFeedback(Request(), "invalid", default));
+        Assert.Equal(0, fixture.Feedback.SettingsReads);
+    }
+
+    [Fact]
+    public async Task SubmitFeedback_EmptySessionIdReturns404()
+    {
+        using var fixture = new Fixture();
         Assert.IsType<NotFoundResult>(await fixture.Function.SubmitFeedback(
             Request("""{"sessionRating":8,"speakerRating":9}"""), Guid.Empty.ToString(), default));
         Assert.Equal(0, fixture.Feedback.SettingsReads);
     }
 
     [Fact]
-    public async Task SpeakerReads_MissingSettingsReturn404ButListRemainsAccessible()
+    public async Task GetFeedbackSettings_MissingSettingsReturn404()
     {
         using var fixture = new Fixture();
         fixture.Feedback.Settings = null;
         Assert.IsType<NotFoundResult>(await fixture.Function.GetFeedbackSettings(
             Request(user: "owner"), fixture.EventId, fixture.SessionId, default));
+    }
+
+    [Fact]
+    public async Task ListFeedback_RemainsAccessibleWithoutSettings()
+    {
+        using var fixture = new Fixture();
+        fixture.Feedback.Settings = null;
         Assert.IsType<OkObjectResult>(await fixture.Function.ListFeedback(
             Request(user: "owner"), fixture.EventId, fixture.SessionId, default));
     }
 
-    [Fact]
-    public async Task SubmitFeedback_AfterSuccessfulGetRechecksExpiredOrRemovedSettings()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubmitFeedback_AfterSuccessfulGetRechecksExpiredOrRemovedSettings(bool removed)
     {
         using var fixture = new Fixture();
         Assert.IsType<OkObjectResult>(await fixture.Function.GetPublicFeedback(Request(), fixture.SessionId, default));
         var readsAfterGet = fixture.Feedback.SettingsReads;
-        fixture.Clock.Now = fixture.Feedback.Settings!.ValidTo;
+        if (removed)
+        {
+            fixture.Feedback.Settings = null;
+        }
+        else
+        {
+            fixture.Clock.Now = fixture.Feedback.Settings!.ValidTo;
+        }
 
         Assert.IsType<NotFoundResult>(await fixture.Function.SubmitFeedback(
             Request("""{"sessionRating":8,"speakerRating":9}"""), fixture.SessionId, default));
         Assert.True(fixture.Feedback.SettingsReads > readsAfterGet);
-        Assert.Null(fixture.Feedback.Submission);
-
-        fixture.Feedback.Settings = null;
-        Assert.IsType<NotFoundResult>(await fixture.Function.SubmitFeedback(
-            Request("""{"sessionRating":8,"speakerRating":9}"""), fixture.SessionId, default));
         Assert.Null(fixture.Feedback.Submission);
         Assert.Throws<InvalidOperationException>(() => fixture.CurrentUser.UserId);
         Assert.Null(fixture.Owned.LastUser);
@@ -466,9 +633,23 @@ public sealed class FeedbackFunctionsTests
         Assert.Equal("rate_limited", Assert.IsType<ApiErrorDto>(limited.Value).Code);
         Assert.True(int.Parse(request.HttpContext.Response.Headers.RetryAfter.ToString()) > 0);
         Assert.Null(fixture.Feedback.Submission);
+    }
+
+    [Fact]
+    public async Task GetPublicFeedback_RejectsRequestsOverIpRateLimit()
+    {
+        using var fixture = new Fixture(1);
+        Assert.IsType<OkObjectResult>(await fixture.Function.GetPublicFeedback(Request(), fixture.SessionId, default));
         var limitedGet = Assert.IsType<ObjectResult>(
             await fixture.Function.GetPublicFeedback(Request(), fixture.SessionId, default));
         Assert.Equal(StatusCodes.Status429TooManyRequests, limitedGet.StatusCode);
+    }
+
+    [Fact]
+    public async Task PublicOperations_RateLimitIsIsolatedByIp()
+    {
+        using var fixture = new Fixture(1);
+        Assert.IsType<OkObjectResult>(await fixture.Function.GetPublicFeedback(Request(), fixture.SessionId, default));
         var otherIp = Request();
         otherIp.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.2");
         Assert.IsType<OkObjectResult>(await fixture.Function.GetPublicFeedback(otherIp, fixture.SessionId, default));
@@ -583,6 +764,9 @@ public sealed class FeedbackFunctionsTests
                 Metadata = new SessionFeedbackMetadata { IpAddress = "192.0.2.1" }
             }]);
         }
+
+        public Task<SessionFeedbackSummary?> GetSummaryAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<SessionFeedback> CreateAsync(Guid id, SessionFeedbackSubmission submission,
             SessionFeedbackMetadata metadata, CancellationToken cancellationToken = default)

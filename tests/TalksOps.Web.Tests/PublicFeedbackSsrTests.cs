@@ -111,6 +111,29 @@ public sealed class PublicFeedbackSsrTests
         Assert.Equal(0, handler.Gets);
     }
 
+    [Fact]
+    public async Task FeedbackCalendar_IsPrivateWhileGuidFeedbackRemainsPublic()
+    {
+        using var handler = new PublicFeedbackHandler();
+        await using var factory = CreateFactory(handler);
+        using var client = CreateClient(factory);
+        using var privateResponse = await client.GetAsync("/feedback");
+        var privateHtml = await privateResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Redirect, privateResponse.StatusCode);
+        Assert.Contains("/login", privateResponse.Headers.Location!.AbsolutePath);
+        Assert.DoesNotContain(handler.Title, privateHtml);
+        Assert.DoesNotContain("Private speaker data", privateHtml);
+        Assert.Equal(0, handler.Gets);
+
+        using var publicResponse = await client.GetAsync($"/feedback/{handler.SessionId}");
+        var publicHtml = await publicResponse.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, publicResponse.StatusCode);
+        Assert.Contains(handler.Title, publicHtml);
+        Assert.Contains("id=\"session-rating\"", publicHtml);
+        Assert.Equal(1, handler.Gets);
+    }
+
     private static HttpClient CreateClient(WebApplicationFactory<App> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions
         {

@@ -96,6 +96,7 @@ classDiagram
         +GetSettingsAsync(sessionId, cancellationToken)
         +SaveSettingsAsync(settings, cancellationToken)
         +ListBySessionAsync(sessionId, cancellationToken)
+        +GetSummaryAsync(sessionId, cancellationToken)
         +CreateAsync(sessionId, submission, metadata, cancellationToken)
         +ImportSessionAsync(sessionId, settings, feedback, cancellationToken)
     }
@@ -200,7 +201,9 @@ All asynchronous service and repository methods accept an optional `Cancellation
 | `SessionFeedbackSubmission` | Participant-supplied ratings and optional comment only; IDs, timestamp, and metadata are server-owned. |
 | `SessionFeedbackMetadata` | Optional request `IpAddress` and `UserAgent` captured by the Functions layer. |
 | `SessionFeedbackImport` | Transferable ratings, optional comment, and resolved timestamp; excludes IDs and request metadata. For session-level imports, the API preserves supplied timestamps or fills missing/null values before calling persistence. |
+| `SessionFeedbackSummary` | Total feedback count, count of non-blank comments, and unrounded session and speaker rating averages over all responses. |
 | `IFeedbackService` | Provides title lookup, settings read/save, newest-first feedback listing, server-timestamped submission creation, and additive `ImportSessionAsync(sessionId, settings, feedback)`. Import generates new feedback IDs and preserves resolved timestamps; null settings leave existing settings unchanged, allowing import into an existing session. |
+| `IFeedbackService.GetSummaryAsync` | Returns a session summary, or null only when no responses exist; errors and cancellation propagate. |
 | `FeedbackRules` | Validates non-empty session IDs, ordered settings periods and a non-empty time-zone ID; both ratings must be 1–10, comments at most 4000 characters, and imported timestamps non-default. |
 
 The session management page's **Export Feedback** and **Import Feedback** transfer a plain array of ratings, comment, and timestamp for one existing session, independently of event-level import/export. The ownership-checked Functions endpoint assigns its current UTC time to missing/null timestamps before constructing `SessionFeedbackImport`; Core validation still requires a resolved, non-default timestamp. Existing feedback and collection settings remain unchanged, and importing the same file again adds entries with new IDs. See the [feedback import API](../TalksOps.Functions/README.md#import-feedback) for the request format and the [Web workflow](../TalksOps.Web/README.md#session-feedback-management).

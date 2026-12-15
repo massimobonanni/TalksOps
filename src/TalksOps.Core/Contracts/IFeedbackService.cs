@@ -25,6 +25,11 @@ public interface IFeedbackService
         Guid sessionId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Gets a session's feedback summary, or null when it has no responses.</summary>
+    Task<SessionFeedbackSummary?> GetSummaryAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Creates feedback using a server-generated identifier and timestamp.</summary>
     Task<SessionFeedback> CreateAsync(
         Guid sessionId,

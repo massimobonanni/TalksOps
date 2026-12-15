@@ -21,6 +21,7 @@ classDiagram
     }
     class CalendarFunction {
         +GetCalendar(request, cancellationToken)
+        +GetFeedbackCalendar(request, cancellationToken)
     }
     class FeedbackFunctions {
         +GetFeedbackSettings(request, eventId, proposalId, cancellationToken)
@@ -103,7 +104,7 @@ classDiagram
 | Type | Members and behavior |
 | --- | --- |
 | `EventsFunctions` | Constructor injects `IEventService`, `ISessionProposalService`, and `RequestCurrentUserContext`. Public trigger methods: `SearchEvents`, `GetEvent`, `CreateEvent`, `UpdateEvent`, `DeleteEvent`, `ListProposals`, `GetProposal`, `CreateProposal`, `UpdateProposal`, `ChangeProposalStatus`, and `DeleteProposal`. They implement event/proposal search and CRUD plus status changes. Event request/response mapping includes optional `Notes` and `CallForPapersDeadline`. Private helpers parse request envelopes and query integers, initialize query/body user IDs, convert request DTOs to domain records and domain records to DTOs, and create 400/409 results. |
-| `CalendarFunction` | Injects the event/proposal services and request context. `GetCalendar` validates `userId` and year, pages through all matching events, and returns each event with its proposal status list. |
+| `CalendarFunction` | Injects the event/proposal and feedback services and request context. `GetCalendar` validates `userId` and year, pages through matching events, and returns each event with its proposal status list. `GetFeedbackCalendar` returns the current speaker's session summaries for events starting in that year. |
 | `FeedbackFunctions` | Implements speaker-owned settings read/save, feedback listing, and additive feedback import, verifying event/proposal ownership through Core services. Import preserves supplied timestamps and assigns the server's UTC import time when timestamps are omitted/null. Its anonymous participant endpoints expose only the title while available and accept ratings/comment; they derive metadata from the request and apply a separate in-memory IP limiter. |
 | `RequestCurrentUserContext` | Scoped implementation of `ICurrentUserContext`. `TryInitialize(string? value)` trims and stores a non-empty value; `UserId` throws `InvalidOperationException` until initialized. It has no public setter property. |
 | `Program` (top-level statements) | Configures the isolated Functions worker, Application Insights, scoped Core services, feedback service and user context, plus Storage registrations and a separate anonymous feedback limiter. It requires `StorageTableName`; `StorageTokensConsumptionTableName` defaults to `TokensConsumption` and `StorageFeedbackTableName` to `SessionsFeedback`. A configured `StorageConnectionString` takes precedence over `StorageUri`. With a connection string, it creates all three tables if absent. |
@@ -128,10 +129,13 @@ The default Functions route prefix is `/api`. Every trigger in the following tab
 | `PATCH /api/events/{eventId}/proposals/{proposalId}/status` | Change lifecycle status from an `ApiRequest<ChangeProposalStatusRequest>` envelope. |
 | `DELETE /api/events/{eventId}/proposals/{proposalId}` | Delete a proposal. |
 | `GET /api/calendar?year={year}` | Return calendar events and their proposal statuses for the year. |
+| `GET /api/calendar/feedback?year={year}` | Return the owning speaker's annual session feedback summaries. |
 | `GET /api/export` | Export events, sessions, feedback settings and feedback as version 1 JSON without internal IDs or request metadata; accepts optional `from` and `to` dates (`yyyy-MM-dd`). |
 | `POST /api/import` | Add events, sessions, feedback settings and feedback from an `ApiRequest<EventsExportDocument>` envelope, generating new IDs. Older documents without event notes or feedback/settings, or containing IDs, remain accepted; supplied IDs are ignored. |
 
 GET/DELETE operations take `userId` in the query string; write operations take it in the `ApiRequest<T>` body. The Web application derives this value from the authenticated principal. A Function key is a shared application credential, not user authentication: do not expose it or allow untrusted clients to choose another user's ID.
+
+The feedback calendar requires a non-blank `userId` and a year from 1 through 9999; invalid values return 400. It returns an array, empty when no sessions qualify, containing only owned sessions with responses. Events are selected by their start year and grouped by their start month in Web, not by submission date or event overlap. Imported feedback is included even without settings, regardless of proposal status or collection window. Each summary contains response and non-blank comment counts and unrounded averages of all session and speaker ratings. It omits individual responses, comments, request metadata, and user identifiers. This private endpoint differs from the anonymous participant feedback endpoints below.
 
 The import/export JSON format and example are documented in [TalksOps.Core](../TalksOps.Core/README.md#import-and-export).
 
