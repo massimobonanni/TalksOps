@@ -17,14 +17,15 @@ namespace TalksOps.Web.Tests;
 public sealed class FeedbackCalendarTests : BunitContext
 {
     [Fact]
-    public void Navigation_ExposesFeedbackAfterCalendar()
+    public void Navigation_ExposesCostManagementAfterFeedback()
     {
         var component = this.Render<NavMenu>();
         var links = component.FindAll(".primary-nav a");
 
-        Assert.Equal(["/events", "/calendar", "/feedback", "/import-export"],
+        Assert.Equal(["/events", "/calendar", "/feedback", "/cost-management", "/import-export"],
             links.Select(link => link.GetAttribute("href")));
         Assert.Equal("Feedback", links[2].TextContent.Trim());
+        Assert.Equal("Cost Management", links[3].TextContent.Trim());
     }
 
     [Fact]

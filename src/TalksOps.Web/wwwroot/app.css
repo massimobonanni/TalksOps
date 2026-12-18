@@ -257,9 +257,15 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #6ba88c; outline-
 .login-prompt { padding: 4rem 1.5rem; text-align: center; }
 #blazor-error-ui { display: none; }
 
+@media (min-width: 761px) and (max-width: 900px) {
+    .app-header { gap: 1rem; padding-right: 1.25rem; padding-left: 1.25rem; }
+    .primary-nav { flex-wrap: wrap; gap: .3rem .6rem; }
+    .account-menu { gap: .55rem; font-size: .8rem; }
+}
+
 @media (max-width: 760px) {
     .app-header { min-height: 64px; flex-wrap: wrap; gap: .5rem 1.2rem; padding-top: .7rem; padding-bottom: .7rem; }
-    .primary-nav { order: 3; width: 100%; gap: 1.25rem; }
+    .primary-nav { order: 3; width: 100%; flex-wrap: wrap; gap: .35rem 1rem; }
     .account-menu { margin-left: auto; font-size: .8rem; }
     .app-content { padding-top: 2rem; }
     .page-heading { align-items: start; }

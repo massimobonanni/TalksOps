@@ -1,0 +1,25 @@
+.cost-calendar-months { grid-template-columns: minmax(0, 1fr); }
+.cost-calendar-item { grid-template-columns: minmax(85px, auto) minmax(0, 1fr) minmax(95px, auto); align-items: start; }
+.cost-calendar-details { min-width: 0; overflow-wrap: anywhere; }
+.cost-calendar-item h3 { margin: 0 0 .45rem; }
+.cost-calendar-costs { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.cost-calendar-costs li { display: flex; min-width: 0; justify-content: space-between; gap: .75rem; }
+.cost-calendar-category { min-width: 0; border-left: 4px solid var(--cost-category-color); padding-left: .4rem; overflow-wrap: anywhere; }
+.cost-calendar-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cost-calendar-total { min-width: 0; margin: 0; padding: .5rem .65rem; border: 1px solid var(--line); background: #f5f7f2; text-align: right; }
+.cost-calendar-total dt { color: var(--muted); font-size: .78rem; font-weight: 700; }
+.cost-calendar-total dd { margin: .15rem 0 0; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cost-calendar-chart-region { min-width: 0; }
+
+@media (max-width: 900px) {
+    .cost-calendar-item { grid-template-columns: minmax(85px, auto) minmax(0, 1fr) auto; }
+    .cost-calendar-total { grid-column: 3; grid-row: 1; }
+    .cost-calendar-details { grid-column: 2 / -1; grid-row: 2; }
+}
+
+@media (max-width: 480px) {
+    .cost-calendar-item { grid-template-columns: minmax(0, 1fr) auto; }
+    .cost-calendar-item .calendar-date { grid-column: 1 / -1; }
+    .cost-calendar-total { grid-column: 2; grid-row: 2; }
+    .cost-calendar-details { grid-column: 1 / -1; grid-row: 3; }
+}
