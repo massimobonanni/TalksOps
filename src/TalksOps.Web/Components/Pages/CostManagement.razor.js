@@ -195,11 +195,12 @@ function renderBar(parameters, api, chartData, item) {
         : 48;
     const slotStep = Math.min(12, nearestGap * 0.78 / item.slotCount);
     const barWidth = slotStep * 0.78;
-    const x = timestamp === chartData.yearStart
-        ? centerX + item.slot * slotStep
-        : timestamp === chartData.yearEnd
-            ? centerX - (item.slotCount - item.slot) * slotStep
-            : centerX + (item.slot - (item.slotCount - 1) / 2) * slotStep - barWidth / 2;
+    const centeredGroupLeft = centerX - ((item.slotCount - 1) / 2) * slotStep - barWidth / 2;
+    const groupWidth = (item.slotCount - 1) * slotStep + barWidth;
+    const chartLeft = parameters.coordSys.x;
+    const chartRight = chartLeft + parameters.coordSys.width;
+    const groupLeft = Math.max(chartLeft, Math.min(centeredGroupLeft, chartRight - groupWidth));
+    const x = groupLeft + item.slot * slotStep;
     const isZero = value === 0;
     const rectangle = {
         x,

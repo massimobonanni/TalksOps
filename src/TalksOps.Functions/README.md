@@ -62,6 +62,7 @@ classDiagram
     class EventDto
     class SessionProposalDto
     class CalendarEventDto
+    class CostCalendarItemDto
     class FeedbackSettingsDto
     class SessionFeedbackDto
     class ImportFeedbackEntryDto
@@ -92,6 +93,7 @@ classDiagram
     EventsFunctions ..> EventDto : response
     EventsFunctions ..> SessionProposalDto : response
     CalendarFunction ..> CalendarEventDto : response
+    CalendarFunction ..> CostCalendarItemDto : response
     FeedbackFunctions ..> FeedbackSettingsDto : speaker response
     FeedbackFunctions ..> SessionFeedbackDto : speaker response
     FeedbackFunctions ..> ImportFeedbackEntryDto : speaker import request
@@ -131,7 +133,7 @@ The default Functions route prefix is `/api`. Every trigger in the following tab
 | `DELETE /api/events/{eventId}/proposals/{proposalId}` | Delete a proposal. |
 | `GET /api/calendar?year={year}` | Return calendar events and their proposal statuses for the year. |
 | `GET /api/calendar/feedback?year={year}` | Return the owning speaker's annual session feedback summaries. |
-| `GET /api/calendar/costs?year={year}` | Return the owning speaker's annual event costs. |
+| `GET /api/calendar/costs?year={year}&userId={userId}` | Return the owning speaker's annual event costs. |
 | `GET /api/export` | Export events, sessions, feedback settings and feedback as version 1 JSON without internal IDs or request metadata; accepts optional `from` and `to` dates (`yyyy-MM-dd`). |
 | `POST /api/import` | Add events, sessions, feedback settings and feedback from an `ApiRequest<EventsExportDocument>` envelope, generating new IDs. Older documents without event notes or feedback/settings, or containing IDs, remain accepted; supplied IDs are ignored. |
 
@@ -141,7 +143,9 @@ The feedback calendar requires a non-blank `userId` and a year from 1 through 99
 
 The import/export JSON format and example are documented in [TalksOps.Core](../TalksOps.Core/README.md#import-and-export).
 
-The cost calendar requires a non-blank `userId` and a year from 1 through 9999; invalid values return 400 before searching. It returns a `CostCalendarItemDto` array (200), empty when no events qualify. Only events starting in the requested year with at least one cost entry are included; a zero-valued entry still qualifies. Events ending in a later year retain their full date range. Results are ordered by start date, event name (ordinal, case-insensitive), then event ID. Each item contains only event ID, title, dates, original cost names and decimal amounts, and `Event.TotalCosts`, without currency assumptions. All search pages are read before filtering, with no per-event detail, proposal, or feedback reads. Cancellation and search errors propagate rather than returning partial data. The existing event calendar continues to include events overlapping the year.
+### Cost calendar
+
+The cost calendar requires a non-blank `userId` and a year from 1 through 9999; invalid values return 400 before searching. It returns a `CostCalendarItemDto` array (200), empty when no events qualify. Only events starting in the requested year with at least one cost entry are included; a zero-valued entry still qualifies. Events ending in a later year retain their full date range. Results are ordered by start date, event name (ordinal, case-insensitive), then event ID. Each item contains only event ID, title, dates, original cost names and decimal amounts, and `Event.TotalCosts`, without currency assumptions. All search pages are read before filtering, with no per-event detail, proposal, or feedback reads. Cancellation and search errors propagate rather than returning partial data. The existing event calendar continues to include events overlapping the year. A placeholder request is available in [CostCalendar.http](CostCalendar.http).
 
 ## Session feedback API
 

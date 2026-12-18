@@ -28,6 +28,8 @@ classDiagram
         +CloseEventDetails()
         +DismissDetailsAsync()
     }
+    class CostManagementPage
+    class CostCalendarPresentation
     class LoginPage {
         +string? ReturnUrl
     }
@@ -58,6 +60,8 @@ classDiagram
     TalksOpsApiClient --> ICurrentUserContext
     EventsPage --> ITalksOpsApiClient
     CalendarPage --> ITalksOpsApiClient
+    CostManagementPage --> ITalksOpsApiClient
+    CostManagementPage ..> CostCalendarPresentation
     SessionFeedbackPage --> ITalksOpsApiClient
     PublicFeedbackPage --> ITalksOpsApiClient
     PublicFeedbackPage --> PublicLayout
@@ -74,6 +78,7 @@ Razor component code-behind members are private unless explicitly identified as 
 | `Events.razor` (`/events`) | Injects `ITalksOpsApiClient Api` and `IJSRuntime JavaScript`. State fields hold event results, search filters, loading/editor state, proposal cache, and success/error messages. The event editor captures optional website and call-for-papers details, including `CallForPapersDeadline`; `OnInitializedAsync` loads events; `SearchAsync` and `LoadEventsAsync` refresh the list, fetching all pages of matching events; `BeginCreateEvent`/`BeginEditEvent` initialize the event editor; `SaveEventAsync` validates and saves; `DeleteEventAsync` confirms then deletes. `ToggleProposalsAsync` expands/collapses an event and loads its proposals; `BeginCreateProposal`/`BeginEditProposal`, `SaveProposalAsync`, `UpdateProposalStatusAsync`, and `DeleteProposalAsync` manage proposals, including each proposal's optional submission date. `CloseEventEditor` and `CloseProposalEditor` reset editor state. `NullIfEmpty`, `FormatCosts`, and `ParseCosts` normalize filters and display/parse newline-separated `name=amount` costs. |
 | `Calendar.razor` (`/calendar`) | Injects `ITalksOpsApiClient Api` and `IJSRuntime JavaScript`. `OnInitializedAsync` loads the current year; `ChangeYearAsync(offset)` changes year within 1–9999 and reloads; `LoadCalendarAsync` fetches and records errors. Proposal-status chips support multi-selection and filter events in each month; clearing all filters restores every event. Each event has an information button opening a read-only native dialog. `OpenEventDetailsAsync(eventItem)` loads the event and all session proposals on demand, with loading, retry, and unavailable-event states. `CloseEventDetails` and `DismissDetailsAsync` clear the selection and invalidate pending responses. `Calendar.razor.js` handles modal focus, Escape and backdrop dismissal; `DisposeAsync` releases interop resources. |
 | `FeedbackCalendar.razor` (`/feedback`) | Authenticated annual summaries for the current speaker; changes year, displays errors with retry, and links each session to feedback management. |
+| `CostManagement.razor` (`/cost-management`) | Authorized annual view for the current speaker; loads the selected year's cost calendar, separates loading/empty/error states, and disposes its chart interop on navigation. `CostCalendarPresentation` supplies shared category labels, colors, and formatted amounts to the chart and monthly cards. |
 | `CalendarStateClassifier` | Static `GetState(IReadOnlyCollection<string> proposalStatuses)` returns `accepted`, `submitted`, `rejected`, `cancelled`, or `none`, in that precedence order. `MatchesStatusFilter(proposalStatuses, selectedStatuses)` uses OR matching, ignoring case, and matches all events when no statuses are selected. |
 | `WebCurrentUserContext` | Scoped implementation of `ICurrentUserContext`. `SetPrincipal(ClaimsPrincipal)` assigns the current Blazor circuit principal. Read-only `UserId` requires an authenticated identity and resolves the first non-blank `preferred_username`, `upn`, or mapped `ClaimTypes.Upn` claim, then trims it and converts it to lowercase invariantly. It throws if no login username is available; subject IDs, display names, and email claims are not fallbacks. |
 | `Login.razor` (`/login`) | Public nullable `ReturnUrl` property is bound from the query. Private `ReturnUrlValue` defaults an empty return URL to `/events`; the page is anonymous and starts `/auth/login`. |
@@ -100,6 +105,16 @@ The authenticated **Feedback** page starts at the current year and offers previo
 The single-column view shows all 12 months when there are results, or one annual empty state otherwise. Each card has three summary boxes: total responses and responses with a non-blank comment; average session rating; and average speaker rating. Both averages include every response and are displayed to one decimal out of 10. The feedback icon opens the corresponding private session management page. Loading and errors are shown explicitly, with retry for the selected year.
 
 This private summary is distinct from the anonymous `/feedback/{sessionId}` participant form, which does not display collected results and is available only during the configured period.
+
+## Annual cost management calendar
+
+The authorized `/cost-management` page starts at the current year and requests `GET /api/calendar/costs` through the server-side API client. The Web application derives `userId` from the signed-in principal and keeps the Function key server-side; neither value is supplied by editable page data or sent as a browser credential.
+
+The API includes only the speaker's events whose start date is in the selected year and that have at least one registered cost entry. An entry valued at zero qualifies; an event with no entries does not. Events are shown once in their start month, with the complete start/end range even when they cross into another year. The API preserves stored cost names and decimal values.
+
+For presentation, category names are trimmed and grouped per event using ordinal, case-insensitive comparison. Matching entries are summed as decimals into one row/bar, while a deterministic spelling from the registered names is shown. Event total remains a separate series, including when a cost category itself is named `Total`. The category color is shared by the legend, chart and monthly card; black is reserved for the event total. Values use English numeric formatting without currency symbols/codes or currency conversion, and retain significant decimal digits.
+
+When data exists, the page shows all 12 months in one column and places each card only in its start month. The chart uses locally served Apache ECharts 5.6.0 with its SVG renderer; the bundled `wwwroot/lib/echarts/LICENSE` and `NOTICE` identify its Apache-2.0 license and attribution. It is not loaded from a CDN. The chart legend and linked monthly details identify categories and values without relying on color or hover; the details remain available if chart rendering fails. Horizontal scrolling/zoom is confined to the chart viewport. An empty year shows an annual empty state without chart/cards, while a load failure shows a separate error and Retry action; stale data from another year is not shown.
 
 ## Session feedback management
 
