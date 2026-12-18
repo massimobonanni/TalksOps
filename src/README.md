@@ -11,7 +11,7 @@
 | `TalksOps.Storage` | Azure Tables implementations for events, proposals, token usage, and session feedback. | [TalksOps.Storage](TalksOps.Storage/README.md) |
 | `TalksOps.ApiClient` | REST contracts and the typed HTTP client used by the web application. | [TalksOps.ApiClient](TalksOps.ApiClient/README.md) |
 | `TalksOps.Functions` | HTTP endpoints that call Core services; speaker routes use Function keys and participant feedback routes are anonymous. | [TalksOps.Functions](TalksOps.Functions/README.md) |
-| `TalksOps.Web` | Authenticated Blazor Server interface for event, proposal, calendar, and feedback management, plus the anonymous participant feedback page. | [TalksOps.Web](TalksOps.Web/README.md) |
+| `TalksOps.Web` | Authenticated Blazor Server interface for event, proposal, calendar, and feedback management, including the annual Cost Management chart and summary; also serves the anonymous participant feedback page. | [TalksOps.Web](TalksOps.Web/README.md) |
 
 ## Class diagram
 
