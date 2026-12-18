@@ -9,8 +9,9 @@ public sealed record CostCalendarCategory(string Name, string Color);
 /// <summary>A cost amount and its currency-free, English representation.</summary>
 public sealed record CostCalendarAmount(decimal Value)
 {
-    /// <summary>Formats the amount without losing significant decimal places.</summary>
-    public string Display => this.Value.ToString("0.############################", CultureInfo.InvariantCulture);
+    /// <summary>Rounds the amount to two decimal places for display.</summary>
+    public string Display => decimal.Round(this.Value, 2, MidpointRounding.AwayFromZero)
+        .ToString("0.00", CultureInfo.InvariantCulture);
 }
 
 /// <summary>A category amount used as both a chart bar and a detail row.</summary>

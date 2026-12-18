@@ -69,15 +69,15 @@ public sealed class CostManagementTests : BunitContext
             item => item.QuerySelector("h3")!.TextContent.Trim() == "Across months");
         Assert.Equal("Jan 31 – Feb 2", card.QuerySelector(".calendar-date")!.TextContent.Trim());
         Assert.Equal("Total", card.QuerySelector(".cost-calendar-total dt")!.TextContent.Trim());
-        Assert.Equal("10.105", card.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
+        Assert.Equal("10.11", card.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
         Assert.Equal(["Hotel", "Travel"], card.QuerySelectorAll(".cost-calendar-costs li .cost-calendar-category")
             .Select(label => label.TextContent.Trim()));
-        Assert.Equal(["10.105", "0"], card.QuerySelectorAll(".cost-calendar-costs li .cost-calendar-amount")
+        Assert.Equal(["10.11", "0.00"], card.QuerySelectorAll(".cost-calendar-costs li .cost-calendar-amount")
             .Select(amount => amount.TextContent.Trim()));
         var zeroCard = Assert.Single(component.FindAll(".cost-calendar-item"),
             item => item.QuerySelector("h3")!.TextContent.Trim() == "Zero cost event");
-        Assert.Equal("0", zeroCard.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
-        Assert.Equal("0", zeroCard.QuerySelector(".cost-calendar-costs li .cost-calendar-amount")!.TextContent.Trim());
+        Assert.Equal("0.00", zeroCard.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
+        Assert.Equal("0.00", zeroCard.QuerySelector(".cost-calendar-costs li .cost-calendar-amount")!.TextContent.Trim());
         Assert.DoesNotContain("$", component.Markup);
         Assert.DoesNotContain("€", component.Markup);
         Assert.DoesNotContain("USD", component.Markup);
@@ -109,7 +109,7 @@ public sealed class CostManagementTests : BunitContext
             Assert.Contains("Unable to render the chart", component.Find("[role=alert]").TextContent));
 
         Assert.Contains("Retained event", component.Find("#cost-calendar-details").TextContent);
-        Assert.Contains("25", component.Find("#cost-calendar-details").TextContent);
+        Assert.Contains("25.00", component.Find("#cost-calendar-details").TextContent);
         Assert.Empty(component.FindAll(".empty-state"));
         Assert.DoesNotContain("Unable to load costs", component.Markup);
         Assert.Equal(year.ToString(CultureInfo.InvariantCulture), component.Find(".year-control strong").TextContent);

@@ -99,15 +99,28 @@ public sealed class CostCalendarPresentationTests
 
             var projected = Assert.Single(CostCalendarPresentation.Create([item]).Events);
 
-            Assert.Equal("0.0000000000000000000000000001", Assert.Single(projected.Costs,
+            Assert.Equal("0.00", Assert.Single(projected.Costs,
                 cost => cost.Category.Name == "Total").Amount.Display);
-            Assert.Equal("0", Assert.Single(projected.Costs, cost => cost.Category.Name == "Zero").Amount.Display);
-            Assert.Equal("1234.56789", projected.Total.Display);
+            Assert.Equal("0.00", Assert.Single(projected.Costs, cost => cost.Category.Name == "Zero").Amount.Display);
+            Assert.Equal("1234.57", projected.Total.Display);
         }
         finally
         {
             CultureInfo.CurrentCulture = originalCulture;
         }
+    }
+
+    [Theory]
+    [InlineData("52.1", "52.10")]
+    [InlineData("34", "34.00")]
+    [InlineData("10.105", "10.11")]
+    [InlineData("3.004", "3.00")]
+    [InlineData("-3.005", "-3.01")]
+    public void CostCalendarAmount_AlwaysDisplaysTwoDecimalPlaces(string value, string expected)
+    {
+        var amount = new CostCalendarAmount(decimal.Parse(value, CultureInfo.InvariantCulture));
+
+        Assert.Equal(expected, amount.Display);
     }
 
     [Fact]

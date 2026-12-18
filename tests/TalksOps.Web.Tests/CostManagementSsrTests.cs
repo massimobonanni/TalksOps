@@ -42,6 +42,7 @@ public sealed class CostManagementSsrTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(title, html);
         Assert.Contains("Total", html);
+        Assert.Contains("12.50", html);
         Assert.Equal(1, handler.RequestCount);
         Assert.Equal(HttpMethod.Get, handler.Method);
         Assert.Equal("/api/calendar/costs", handler.Path);

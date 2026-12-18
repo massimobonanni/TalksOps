@@ -49,7 +49,9 @@ export async function renderCostChart(host, data) {
                 type: "value",
                 min: 0,
                 max: chartData.yMax,
-                axisLabel: { formatter: value => String(value) },
+                axisLabel: {
+                    formatter: value => Number(value).toFixed(2)
+                },
                 splitLine: { lineStyle: { color: "#e5e7eb" } }
             },
             dataZoom: [
