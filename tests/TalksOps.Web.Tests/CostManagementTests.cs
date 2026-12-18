@@ -6,6 +6,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using TalksOps.ApiClient;
 using TalksOps.ApiClient.Contracts;
 using TalksOps.Core.Contracts;
@@ -96,6 +97,53 @@ public sealed class CostManagementTests : BunitContext
         AssertRequests(handler, year);
     }
 
+    [Fact]
+    public void ChartRenderingFailure_ShowsChartErrorAndKeepsMonthlyDetailsAvailable()
+    {
+        var year = DateTime.Today.Year;
+        using var handler = new CostHandler((requestedYear, _) =>
+            Task.FromResult(Json([Item(requestedYear, 1, 5, "Retained event", new Dictionary<string, decimal> { ["Hotel"] = 25m }, 25m)])));
+        var component = this.RenderCalendar(handler, chartFails: true);
+
+        component.WaitForAssertion(() =>
+            Assert.Contains("Unable to render the chart", component.Find("[role=alert]").TextContent));
+
+        Assert.Contains("Retained event", component.Find("#cost-calendar-details").TextContent);
+        Assert.Contains("25", component.Find("#cost-calendar-details").TextContent);
+        Assert.Empty(component.FindAll(".empty-state"));
+        Assert.DoesNotContain("Unable to load costs", component.Markup);
+        Assert.Equal(year.ToString(CultureInfo.InvariantCulture), component.Find(".year-control strong").TextContent);
+        AssertRequests(handler, year);
+    }
+
+    [Fact]
+    public void ChartLegend_UsesSharedCategoryColorsAndLinksToTextDetails()
+    {
+        var year = DateTime.Today.Year;
+        var item = Item(year, 1, 5, "Legend event",
+            new Dictionary<string, decimal> { ["Hotel"] = 10.105m, ["Total"] = 3.005m }, 13.11m);
+        using var handler = new CostHandler((_, _) => Task.FromResult(Json([item])));
+        var component = this.RenderCalendar(handler);
+        var presentation = CostCalendarPresentation.Create([item]);
+
+        component.WaitForAssertion(() => Assert.Equal(3, component.FindAll(".cost-calendar-legend li").Count));
+
+        var legend = component.FindAll(".cost-calendar-legend li");
+        Assert.Equal("Event total", legend[0].TextContent.Trim());
+        Assert.Contains("#000000", legend[0].QuerySelector(".cost-calendar-legend-swatch")!.GetAttribute("style"));
+        foreach (var category in presentation.Categories)
+        {
+            var expectedLabel = category.Name == "Total" ? "Total (category)" : category.Name;
+            var entry = Assert.Single(legend.Skip(1), item => item.TextContent.Trim() == expectedLabel);
+            Assert.Contains(category.Color, entry.QuerySelector(".cost-calendar-legend-swatch")!.GetAttribute("style"));
+        }
+
+        Assert.Equal("#cost-calendar-details", component.Find(".cost-calendar-chart-alternative a").GetAttribute("href"));
+        Assert.Equal("cost-calendar-details", component.Find(".cost-calendar-months").GetAttribute("id"));
+        Assert.Equal(["Hotel", "Total"], component.FindAll(".cost-calendar-costs li .cost-calendar-category")
+            .Select(label => label.TextContent.Trim()));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -165,8 +213,20 @@ public sealed class CostManagementTests : BunitContext
         AssertRequests(handler, year, year + 1, year + 1);
     }
 
-    private IRenderedComponent<CostManagement> RenderCalendar(CostHandler handler)
+    private IRenderedComponent<CostManagement> RenderCalendar(CostHandler handler, bool chartFails = false)
     {
+        var module = this.JSInterop.SetupModule(_ => true);
+        var renderChart = module.SetupVoid("renderCostChart", _ => true);
+        if (chartFails)
+        {
+            renderChart.SetException(new JSException("Synthetic chart failure."));
+        }
+        else
+        {
+            renderChart.SetVoidResult();
+        }
+
+        module.SetupVoid("disposeAllCostCharts", _ => true).SetVoidResult();
         var client = new HttpClient(handler) { BaseAddress = new Uri("https://talksops.test/") };
         this.Services.AddSingleton<ITalksOpsApiClient>(new TalksOpsApiClient(client, new TestUser()));
         return this.Render<CostManagement>();

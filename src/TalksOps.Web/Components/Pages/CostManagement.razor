@@ -1,6 +1,8 @@
 @page "/cost-management"
 @attribute [Authorize]
+@implements IAsyncDisposable
 @inject ITalksOpsApiClient Api
+@inject IJSRuntime JavaScript
 
 <PageTitle>Cost Management | TalksOps</PageTitle>
 
@@ -31,8 +33,38 @@ else if (this.Presentation is null || this.Presentation.Events.Count == 0)
 }
 else
 {
-    <section class="cost-calendar-chart-region" aria-label="Annual cost chart"></section>
-    <div class="calendar-months cost-calendar-months">
+    <section class="cost-calendar-chart-region" aria-labelledby="annual-cost-chart-heading">
+        <h2 id="annual-cost-chart-heading">Annual costs chart</h2>
+        @if (this.ChartErrorMessage is not null)
+        {
+            <p class="notice notice-error" role="alert">@this.ChartErrorMessage</p>
+        }
+        <ul class="cost-calendar-legend" aria-label="Annual cost chart legend">
+            <li><span class="cost-calendar-legend-swatch" style="--cost-category-color: #000000" aria-hidden="true"></span>Event total</li>
+            @foreach (var category in this.Presentation.Categories)
+            {
+                <li @key="category.Name">
+                    <span class="cost-calendar-legend-swatch" style="--cost-category-color: @category.Color" aria-hidden="true"></span>
+                    @category.Name
+                    @if (string.Equals(category.Name, "Total", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <span> (category)</span>
+                    }
+                </li>
+            }
+        </ul>
+        <div class="cost-calendar-chart-viewport">
+            <div @ref="this.chartElement"
+                 class="cost-calendar-chart"
+                 data-year="@this.Year"
+                 role="img"
+                 aria-label="@($"Annual cost chart for {this.Year}. Complete text details are available in the monthly cost details.")"></div>
+        </div>
+        <p class="cost-calendar-chart-alternative">
+            The chart is a visual summary. <a href="#cost-calendar-details">View the complete monthly cost details</a>.
+        </p>
+    </section>
+    <div id="cost-calendar-details" class="calendar-months cost-calendar-months" tabindex="-1">
         @foreach (var month in this.Presentation.Months)
         {
             <section class="calendar-month" @key="month.Month">
@@ -84,7 +116,13 @@ else
     private CostCalendarPresentation? Presentation;
     private bool IsLoading;
     private string? ErrorMessage;
+    private string? ChartErrorMessage;
     private int requestVersion;
+    private int chartDataVersion;
+    private int renderedChartVersion = -1;
+    private ElementReference chartElement;
+    private IJSObjectReference? chartModule;
+    private bool disposed;
 
     protected override Task OnInitializedAsync()
     {
@@ -124,9 +162,11 @@ else
         this.IsLoading = true;
         this.Presentation = null;
         this.ErrorMessage = null;
+        this.ChartErrorMessage = null;
         this.PersistedYear = null;
         this.PersistedItems = null;
         this.PersistedErrorMessage = null;
+        await this.ReleaseChartModuleAsync();
 
         try
         {
@@ -136,6 +176,7 @@ else
                 this.Presentation = CostCalendarPresentation.Create(items);
                 this.PersistedYear = year;
                 this.PersistedItems = items;
+                this.chartDataVersion = version;
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException or IOException)
@@ -154,6 +195,77 @@ else
                 this.IsLoading = false;
             }
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (this.disposed || this.Presentation is null || this.renderedChartVersion == this.chartDataVersion)
+        {
+            return;
+        }
+
+        this.renderedChartVersion = this.chartDataVersion;
+        try
+        {
+            this.chartModule ??= await this.JavaScript.InvokeAsync<IJSObjectReference>(
+                "import", $"./Components/Pages/CostManagement.razor.js");
+            await this.chartModule.InvokeVoidAsync("renderCostChart", this.chartElement, new
+            {
+                year = this.Year,
+                events = this.Presentation.Events.Select(item => new
+                {
+                    eventId = item.EventId,
+                    eventName = item.EventName,
+                    startDate = item.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    dateDisplay = item.StartDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
+                    total = (double)item.Total.Value,
+                    totalDisplay = item.Total.Display,
+                    costs = item.Costs.Select(cost => new
+                    {
+                        category = cost.Category.Name,
+                        value = (double)cost.Amount.Value,
+                        display = cost.Amount.Display,
+                        color = cost.Category.Color
+                    })
+                })
+            });
+        }
+        catch (Exception exception) when (exception is JSException or InvalidOperationException)
+        {
+            if (!this.disposed)
+            {
+                this.ChartErrorMessage = "Unable to render the chart. The monthly cost details are still available below.";
+                await this.InvokeAsync(this.StateHasChanged);
+            }
+        }
+    }
+
+    private async Task ReleaseChartModuleAsync()
+    {
+        if (this.chartModule is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await this.chartModule.InvokeVoidAsync("disposeAllCostCharts");
+            await this.chartModule.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            this.chartModule = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        this.disposed = true;
+        this.requestVersion++;
+        await this.ReleaseChartModuleAsync();
     }
 
     private static string FormatDateRange(CostCalendarEvent item)

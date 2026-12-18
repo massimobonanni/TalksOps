@@ -9,7 +9,15 @@
 .cost-calendar-total { min-width: 0; margin: 0; padding: .5rem .65rem; border: 1px solid var(--line); background: #f5f7f2; text-align: right; }
 .cost-calendar-total dt { color: var(--muted); font-size: .78rem; font-weight: 700; }
 .cost-calendar-total dd { margin: .15rem 0 0; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.cost-calendar-chart-region { min-width: 0; }
+.cost-calendar-chart-region { min-width: 0; margin-bottom: 2rem; }
+.cost-calendar-chart-region h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; }
+.cost-calendar-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: 0 0 .75rem; padding: 0; list-style: none; }
+.cost-calendar-legend li { display: inline-flex; align-items: center; gap: .4rem; overflow-wrap: anywhere; }
+.cost-calendar-legend-swatch { width: .9rem; height: .9rem; flex: 0 0 .9rem; border: 1px solid #6b7280; background: var(--cost-category-color); }
+.cost-calendar-chart-viewport { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.cost-calendar-chart { width: 100%; min-width: 680px; height: 390px; }
+.cost-calendar-chart-alternative { margin: .25rem 0 0; }
+.cost-calendar-chart-alternative a { text-decoration: underline; }
 
 @media (max-width: 900px) {
     .cost-calendar-item { grid-template-columns: minmax(85px, auto) minmax(0, 1fr) auto; }
