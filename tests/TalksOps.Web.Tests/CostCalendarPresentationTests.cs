@@ -38,6 +38,11 @@ public sealed class CostCalendarPresentationTests
             string.Equals(category.Name, "hotel", StringComparison.OrdinalIgnoreCase));
         var totalCategory = Assert.Single(presentation.Categories, category => category.Name == "Total");
         Assert.NotSame(hotel, totalCategory);
+        Assert.Equal(12.445m + 1.2345m, Assert.Single(presentation.SummaryCosts,
+            cost => cost.Category == hotel).Amount.Value);
+        Assert.Equal(3.005m, Assert.Single(presentation.SummaryCosts,
+            cost => cost.Category == totalCategory).Amount.Value);
+        Assert.Equal(15.45m + 1.2345m, presentation.SummaryTotal.Value);
 
         foreach (var chartEvent in presentation.Events)
         {

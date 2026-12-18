@@ -42,11 +42,15 @@ public sealed class CostCalendarPresentation
     private CostCalendarPresentation(
         IReadOnlyList<CostCalendarCategory> categories,
         IReadOnlyList<CostCalendarEvent> events,
-        IReadOnlyList<CostCalendarMonth> months)
+        IReadOnlyList<CostCalendarMonth> months,
+        IReadOnlyList<CostCalendarCost> summaryCosts,
+        CostCalendarAmount summaryTotal)
     {
         this.Categories = categories;
         this.Events = events;
         this.Months = months;
+        this.SummaryCosts = summaryCosts;
+        this.SummaryTotal = summaryTotal;
     }
 
     /// <summary>Categories for the annual legend, in deterministic order.</summary>
@@ -57,6 +61,12 @@ public sealed class CostCalendarPresentation
 
     /// <summary>All twelve months, containing the same event objects as the chart.</summary>
     public IReadOnlyList<CostCalendarMonth> Months { get; }
+
+    /// <summary>Annual category totals and the absolute annual total.</summary>
+    public IReadOnlyList<CostCalendarCost> SummaryCosts { get; }
+
+    /// <summary>The sum of all event totals for the year.</summary>
+    public CostCalendarAmount SummaryTotal { get; }
 
     /// <summary>Projects the API response without changing its values or event order.</summary>
     public static CostCalendarPresentation Create(IReadOnlyList<CostCalendarItemDto> items)
@@ -98,6 +108,13 @@ public sealed class CostCalendarPresentation
         var months = Enumerable.Range(1, 12)
             .Select(month => new CostCalendarMonth(month, events.Where(item => item.StartDate.Month == month).ToArray()))
             .ToArray();
-        return new CostCalendarPresentation(categoryMap.Values.ToArray(), events, months);
+        var summaryCosts = categoryMap.Values
+            .Select(category => new CostCalendarCost(category, new CostCalendarAmount(events
+                .SelectMany(item => item.Costs)
+                .Where(cost => ReferenceEquals(cost.Category, category))
+                .Sum(cost => cost.Amount.Value))))
+            .ToArray();
+        var summaryTotal = new CostCalendarAmount(events.Sum(item => item.Total.Value));
+        return new CostCalendarPresentation(categoryMap.Values.ToArray(), events, months, summaryCosts, summaryTotal);
     }
 }

@@ -59,9 +59,27 @@ else
                  role="img"
                  aria-label="@($"Annual cost chart for {this.Year}. Complete text details are available in the monthly cost details.")"></div>
         </div>
-        <p class="cost-calendar-chart-alternative">
-            The chart is a visual summary. <a href="#cost-calendar-details">View the complete monthly cost details</a>.
-        </p>
+    </section>
+    <section class="cost-calendar-summary" aria-labelledby="cost-calendar-summary-heading">
+        <h2 id="cost-calendar-summary-heading">Summary</h2>
+        <article class="cost-calendar-summary-item">
+            <span class="calendar-date">@this.Year</span>
+            <div class="cost-calendar-details">
+                <h3>Annual totals</h3>
+                <ul class="cost-calendar-costs">
+                    @foreach (var cost in this.Presentation.SummaryCosts)
+                    {
+                        <li @key="cost.Category.Name">
+                            <span class="cost-calendar-category" style="--cost-category-color: @cost.Category.Color">@cost.Category.Name</span>
+                            <span class="cost-calendar-amount">@cost.Amount.Display</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+            <dl class="cost-calendar-total">
+                <div><dt>Total</dt><dd>@this.Presentation.SummaryTotal.Display</dd></div>
+            </dl>
+        </article>
     </section>
     <div id="cost-calendar-details" class="calendar-months cost-calendar-months" tabindex="-1">
         @foreach (var month in this.Presentation.Months)

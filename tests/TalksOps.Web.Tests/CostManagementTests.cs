@@ -78,6 +78,14 @@ public sealed class CostManagementTests : BunitContext
             item => item.QuerySelector("h3")!.TextContent.Trim() == "Zero cost event");
         Assert.Equal("0.00", zeroCard.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
         Assert.Equal("0.00", zeroCard.QuerySelector(".cost-calendar-costs li .cost-calendar-amount")!.TextContent.Trim());
+        var summary = component.Find(".cost-calendar-summary");
+        Assert.Equal("Summary", summary.QuerySelector("h2")!.TextContent.Trim());
+        Assert.Equal("Annual totals", summary.QuerySelector("h3")!.TextContent.Trim());
+        Assert.Equal(["10.11", "0.00", "0.00", "1200.00"],
+            summary.QuerySelectorAll(".cost-calendar-costs li .cost-calendar-amount")
+                .Select(amount => amount.TextContent.Trim()));
+        Assert.Equal("1210.11", summary.QuerySelector(".cost-calendar-total dd")!.TextContent.Trim());
+        Assert.DoesNotContain("cost-calendar-chart-alternative", component.Markup);
         Assert.DoesNotContain("$", component.Markup);
         Assert.DoesNotContain("€", component.Markup);
         Assert.DoesNotContain("USD", component.Markup);
@@ -136,9 +144,8 @@ public sealed class CostManagementTests : BunitContext
             Assert.Contains(category.Color, entry.QuerySelector(".cost-calendar-legend-swatch")!.GetAttribute("style"));
         }
 
-        Assert.Equal("#cost-calendar-details", component.Find(".cost-calendar-chart-alternative a").GetAttribute("href"));
         Assert.Equal("cost-calendar-details", component.Find(".cost-calendar-months").GetAttribute("id"));
-        Assert.Equal(["Hotel", "Total"], component.FindAll(".cost-calendar-costs li .cost-calendar-category")
+        Assert.Equal(["Hotel", "Total"], component.FindAll(".cost-calendar-months .cost-calendar-costs li .cost-calendar-category")
             .Select(label => label.TextContent.Trim()));
     }
 
