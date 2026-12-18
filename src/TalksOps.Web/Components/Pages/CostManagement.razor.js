@@ -100,25 +100,18 @@ function prepareChartData(data) {
             }
             return unique;
         }, new Map());
-    const definitions = [
-        { name: "Total", key: null, color: "#000000", data: [] },
-        ...Array.from(categories, ([name, color]) => ({ name, key: name, color, data: [] }))
-    ];
-    const definitionByName = new Map(definitions.map(definition => [definition.key, definition]));
+    const definitions = Array.from(categories, ([name, color]) =>
+        ({ name, key: name, color, data: [] }));
+    const definitionByName = new Map(definitions.map(definition => [definition.name, definition]));
     const barsByDate = new Map();
     const duplicateNames = new Map();
     for (const event of data.events) {
         const timestamp = parseDate(event.startDate);
-        const layout = barsByDate.get(timestamp) ?? { slotCount: 0, eventCount: 0, nextSlot: 0 };
-        layout.slotCount += event.costs.length + 1;
+        const layout = barsByDate.get(timestamp) ?? { eventCount: 0, nextSlot: 0 };
         layout.eventCount++;
         barsByDate.set(timestamp, layout);
         const duplicateKey = JSON.stringify([timestamp, event.eventName]);
         duplicateNames.set(duplicateKey, (duplicateNames.get(duplicateKey) ?? 0) + 1);
-    }
-
-    for (const layout of barsByDate.values()) {
-        layout.slotCount += layout.eventCount - 1;
     }
 
     const seenNames = new Map();
@@ -126,7 +119,6 @@ function prepareChartData(data) {
     for (const event of data.events) {
         const timestamp = parseDate(event.startDate);
         const layout = barsByDate.get(timestamp);
-        const firstSlot = layout.nextSlot;
         const duplicateKey = JSON.stringify([timestamp, event.eventName]);
         const duplicateIndex = (seenNames.get(duplicateKey) ?? 0) + 1;
         seenNames.set(duplicateKey, duplicateIndex);
@@ -134,34 +126,24 @@ function prepareChartData(data) {
         const eventLabel = duplicateCount > 1
             ? `${event.eventName} (${duplicateIndex} of ${duplicateCount})`
             : event.eventName;
-        const eventBars = [
-            { key: null, name: "Total", value: event.total, display: event.totalDisplay, color: "#000000" },
-            ...event.costs.map(cost => ({
-                key: cost.category,
-                name: cost.category,
-                value: cost.value,
-                display: cost.display,
-                color: cost.color
-            }))
-        ];
-
-        for (let index = 0; index < eventBars.length; index++) {
-            const bar = eventBars[index];
-            const definition = definitionByName.get(bar.key);
+        let stackBottom = 0;
+        for (const cost of event.costs) {
+            const stackTop = stackBottom + cost.value;
+            const definition = definitionByName.get(cost.category);
             definition.data.push({
-                value: [timestamp, bar.value],
+                value: [timestamp, stackTop],
                 eventId: event.eventId,
-                slot: firstSlot + index,
-                slotCount: layout.slotCount,
-                color: bar.color,
-                tooltipText: `${eventLabel}\n${event.dateDisplay}\n${bar.key === null
-                    ? `Total: ${bar.display}`
-                    : `Category: ${bar.name} — ${bar.display}`}`
+                slot: layout.nextSlot,
+                eventCount: layout.eventCount,
+                stackBottom,
+                stackTop,
+                color: cost.color,
+                tooltipText: `${eventLabel}\n${event.dateDisplay}\nCategory: ${cost.category} — ${cost.display}\nTotal: ${event.totalDisplay}`
             });
-            allValues.push(bar.value);
+            stackBottom = stackTop;
         }
-
-        layout.nextSlot += eventBars.length + 1;
+        allValues.push(stackBottom);
+        layout.nextSlot++;
     }
 
     const dateTimestamps = Array.from(barsByDate.keys()).sort((left, right) => left - right);
@@ -178,37 +160,23 @@ function prepareChartData(data) {
 
 function renderBar(parameters, api, chartData, item) {
     const timestamp = api.value(0);
-    const value = api.value(1);
     const centerX = api.coord([timestamp, 0])[0];
-    const zeroY = api.coord([timestamp, 0])[1];
-    const valueY = api.coord([timestamp, value])[1];
-    const dateIndex = chartData.dateTimestamps.indexOf(timestamp);
-    const neighboringDistances = [];
-
-    if (dateIndex > 0) {
-        neighboringDistances.push(timestamp - chartData.dateTimestamps[dateIndex - 1]);
-    }
-    if (dateIndex < chartData.dateTimestamps.length - 1) {
-        neighboringDistances.push(chartData.dateTimestamps[dateIndex + 1] - timestamp);
-    }
-
-    const nearestGap = neighboringDistances.length > 0
-        ? Math.min(...neighboringDistances) * parameters.coordSys.width / chartData.yearSpan
-        : 48;
-    const slotStep = Math.min(12, nearestGap * 0.78 / item.slotCount);
-    const barWidth = slotStep * 0.78;
-    const centeredGroupLeft = centerX - ((item.slotCount - 1) / 2) * slotStep - barWidth / 2;
-    const groupWidth = (item.slotCount - 1) * slotStep + barWidth;
+    const bottomY = api.coord([timestamp, item.stackBottom])[1];
+    const topY = api.coord([timestamp, item.stackTop])[1];
+    const barWidth = 12;
+    const slotStep = 14;
+    const groupWidth = (item.eventCount - 1) * slotStep + barWidth;
+    const centeredGroupLeft = centerX - groupWidth / 2;
     const chartLeft = parameters.coordSys.x;
     const chartRight = chartLeft + parameters.coordSys.width;
     const groupLeft = Math.max(chartLeft, Math.min(centeredGroupLeft, chartRight - groupWidth));
     const x = groupLeft + item.slot * slotStep;
-    const isZero = value === 0;
+    const isZero = item.stackBottom === item.stackTop;
     const rectangle = {
         x,
-        y: isZero ? zeroY - 2 : Math.min(zeroY, valueY),
+        y: isZero ? bottomY - 2 : Math.min(bottomY, topY),
         width: barWidth,
-        height: isZero ? 4 : Math.max(1, Math.abs(zeroY - valueY))
+        height: isZero ? 4 : Math.max(1, Math.abs(bottomY - topY))
     };
     const clipped = echartsModule.graphic.clipRectByRect(rectangle, parameters.coordSys);
     if (!clipped) {

@@ -40,7 +40,6 @@ else
             <p class="notice notice-error" role="alert">@this.ChartErrorMessage</p>
         }
         <ul class="cost-calendar-legend" aria-label="Annual cost chart legend">
-            <li><span class="cost-calendar-legend-swatch" style="--cost-category-color: #000000" aria-hidden="true"></span>Event total</li>
             @foreach (var category in this.Presentation.Categories)
             {
                 <li @key="category.Name">

@@ -126,15 +126,13 @@ public sealed class CostManagementTests : BunitContext
         var component = this.RenderCalendar(handler);
         var presentation = CostCalendarPresentation.Create([item]);
 
-        component.WaitForAssertion(() => Assert.Equal(3, component.FindAll(".cost-calendar-legend li").Count));
+        component.WaitForAssertion(() => Assert.Equal(2, component.FindAll(".cost-calendar-legend li").Count));
 
         var legend = component.FindAll(".cost-calendar-legend li");
-        Assert.Equal("Event total", legend[0].TextContent.Trim());
-        Assert.Contains("#000000", legend[0].QuerySelector(".cost-calendar-legend-swatch")!.GetAttribute("style"));
         foreach (var category in presentation.Categories)
         {
             var expectedLabel = category.Name == "Total" ? "Total (category)" : category.Name;
-            var entry = Assert.Single(legend.Skip(1), item => item.TextContent.Trim() == expectedLabel);
+            var entry = Assert.Single(legend, item => item.TextContent.Trim() == expectedLabel);
             Assert.Contains(category.Color, entry.QuerySelector(".cost-calendar-legend-swatch")!.GetAttribute("style"));
         }
 
