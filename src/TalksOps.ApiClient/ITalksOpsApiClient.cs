@@ -99,6 +99,11 @@ public interface ITalksOpsApiClient
         int year,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Gets the current user's annual event cost summaries.</summary>
+    Task<IReadOnlyList<CostCalendarItemDto>> GetCostCalendarAsync(
+        int year,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Exports the current user's events and sessions overlapping the optional date range.</summary>
     Task<EventsExportDocument> ExportEventsAsync(
         DateOnly? from,
