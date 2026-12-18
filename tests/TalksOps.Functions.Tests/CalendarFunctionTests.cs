@@ -14,6 +14,7 @@ public sealed class CalendarFunctionTests
     [Theory]
     [InlineData(nameof(CalendarFunction.GetCalendar), "calendar")]
     [InlineData(nameof(CalendarFunction.GetFeedbackCalendar), "calendar/feedback")]
+    [InlineData(nameof(CalendarFunction.GetCostCalendar), "calendar/costs")]
     public void Triggers_DeclareFunctionAuthorizationAndExactRoute(string method, string route)
     {
         var trigger = typeof(CalendarFunction).GetMethod(method)!.GetParameters()[0]
@@ -23,6 +24,223 @@ public sealed class CalendarFunctionTests
         Assert.Equal(route, trigger.Route);
         Assert.NotNull(trigger.Methods);
         Assert.Equal(["get"], trigger.Methods);
+        Assert.Equal(method, typeof(CalendarFunction).GetMethod(method)!
+            .GetCustomAttribute<FunctionAttribute>()!.Name);
+    }
+
+    [Theory]
+    [InlineData(null, "2026")]
+    [InlineData("", "2026")]
+    [InlineData("  ", "2026")]
+    [InlineData("speaker", null)]
+    [InlineData("speaker", "")]
+    [InlineData("speaker", "invalid")]
+    [InlineData("speaker", "0")]
+    [InlineData("speaker", "-1")]
+    [InlineData("speaker", "10000")]
+    public async Task GetCostCalendar_RejectsInvalidInputBeforeSearching(string? userId, string? year)
+    {
+        using var fixture = new Fixture();
+
+        var result = await fixture.Function.GetCostCalendar(Request(userId, year), default);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(fixture.Events.SearchCalls);
+    }
+
+    [Theory]
+    [InlineData("speaker", 1)]
+    [InlineData("other-speaker", 2)]
+    public async Task GetCostCalendar_ReturnsOnlyCurrentOwnerCostsAndOriginalPayload(string userId, int eventId)
+    {
+        using var fixture = new Fixture();
+        var costs = new Dictionary<string, decimal>
+        {
+            ["Hotel"] = 10.10m,
+            [" hotel "] = 2.34m,
+            ["Travel"] = 3.005m
+        };
+        var first = CreateEvent(1, "Speaker event", "2026-03-10", "2026-03-11", "speaker") with
+        {
+            Costs = costs,
+            Notes = "Private notes"
+        };
+        var second = first with
+        {
+            Id = CreateEvent(2, "Other", "2026-03-10", "2026-03-11", "other-speaker").Id,
+            Name = "Other event",
+            OwnerId = "other-speaker"
+        };
+        fixture.Events.Values.AddRange([first, second]);
+
+        var result = await fixture.Function.GetCostCalendar(Request($" {userId} ", "2026"), default);
+
+        var item = Assert.Single(Assert.IsType<CostCalendarItemDto[]>(
+            Assert.IsType<OkObjectResult>(result).Value));
+        var expected = eventId == 1 ? first : second;
+        Assert.Equal(expected.Id, item.EventId);
+        Assert.Equal(expected.Name, item.EventName);
+        Assert.Equal(expected.StartDate, item.StartDate);
+        Assert.Equal(expected.EndDate, item.EndDate);
+        Assert.Equal(costs, item.Costs);
+        Assert.Equal(15.445m, item.TotalCosts);
+        Assert.Equal(userId, Assert.Single(fixture.Events.SearchCalls).UserId);
+        Assert.Empty(fixture.Proposals.EventCalls);
+        Assert.Empty(fixture.Feedback.SummaryCalls);
+        Assert.Equal(0, fixture.Feedback.SettingsReads);
+    }
+
+    [Fact]
+    public async Task GetCostCalendar_ExcludesMissingCostsButIncludesAZeroEntry()
+    {
+        using var fixture = new Fixture();
+        fixture.Events.Values.Add(CreateEvent(1, "No costs", "2026-04-04", "2026-04-05", "speaker"));
+
+        var emptyResult = await fixture.Function.GetCostCalendar(Request("speaker", "2026"), default);
+
+        Assert.Empty(Assert.IsType<CostCalendarItemDto[]>(Assert.IsType<OkObjectResult>(emptyResult).Value));
+        var zero = CreateEvent(2, "Zero cost", "2026-04-04", "2026-04-05", "speaker") with
+        {
+            Costs = new Dictionary<string, decimal> { ["Travel"] = 0m }
+        };
+        fixture.Events.Values.Add(zero);
+
+        var result = await fixture.Function.GetCostCalendar(Request("speaker", "2026"), default);
+
+        var item = Assert.Single(Assert.IsType<CostCalendarItemDto[]>(
+            Assert.IsType<OkObjectResult>(result).Value));
+        Assert.Equal(zero.Id, item.EventId);
+        Assert.Equal(0m, Assert.Single(item.Costs).Value);
+        Assert.Equal(0m, item.TotalCosts);
+    }
+
+    [Fact]
+    public async Task GetCostCalendar_UsesStartYearWhileGetCalendarKeepsOverlappingEvents()
+    {
+        using var fixture = new Fixture();
+        var costs = new Dictionary<string, decimal> { ["Hotel"] = 1m };
+        var priorStart = CreateEvent(1, "Prior start", "2025-12-31", "2026-01-02", "speaker") with { Costs = costs };
+        var currentStart = CreateEvent(2, "Current start", "2026-12-31", "2027-01-02", "speaker") with { Costs = costs };
+        fixture.Events.Values.AddRange([priorStart, currentStart]);
+
+        var costResult = await fixture.Function.GetCostCalendar(Request("speaker", "2026"), default);
+
+        var item = Assert.Single(Assert.IsType<CostCalendarItemDto[]>(Assert.IsType<OkObjectResult>(costResult).Value));
+        Assert.Equal(currentStart.Id, item.EventId);
+        Assert.Equal(currentStart.StartDate, item.StartDate);
+        Assert.Equal(currentStart.EndDate, item.EndDate);
+        Assert.Empty(fixture.Proposals.EventCalls);
+        Assert.Empty(fixture.Feedback.SummaryCalls);
+
+        var calendarResult = await fixture.Function.GetCalendar(Request("speaker", "2026"), default);
+
+        Assert.Equal([priorStart.Id, currentStart.Id],
+            Assert.IsType<List<CalendarEventDto>>(Assert.IsType<OkObjectResult>(calendarResult).Value)
+                .Select(value => value.EventId));
+    }
+
+    [Fact]
+    public async Task GetCostCalendar_ContinuesPaginationWhenNoFirstPageEventPassesFilters()
+    {
+        using var fixture = new Fixture();
+        for (var index = 1; index <= 100; index++)
+        {
+            fixture.Events.Values.Add(index <= 50
+                ? CreateEvent(index, "Prior-year cost", "2025-12-31", "2026-01-02", "speaker") with
+                {
+                    Costs = new Dictionary<string, decimal> { ["Hotel"] = 10m }
+                }
+                : CreateEvent(index, "No costs", "2026-01-02", "2026-01-03", "speaker"));
+        }
+
+        var included = CreateEvent(101, "With costs", "2026-12-31", "2027-01-02", "speaker") with
+        {
+            Costs = new Dictionary<string, decimal> { ["Hotel"] = 10m }
+        };
+        fixture.Events.Values.Add(included);
+        using var cancellation = new CancellationTokenSource();
+
+        var result = await fixture.Function.GetCostCalendar(Request("speaker", "2026"), cancellation.Token);
+
+        Assert.Equal(included.Id, Assert.Single(Assert.IsType<CostCalendarItemDto[]>(
+            Assert.IsType<OkObjectResult>(result).Value)).EventId);
+        Assert.Equal([1, 2], fixture.Events.SearchCalls.Select(call => call.Criteria.Page));
+        Assert.All(fixture.Events.SearchCalls, call =>
+        {
+            Assert.Equal(2026, call.Criteria.Year);
+            Assert.Equal(100, call.Criteria.PageSize);
+            Assert.Equal(cancellation.Token, call.CancellationToken);
+        });
+        Assert.Empty(fixture.Proposals.EventCalls);
+        Assert.Empty(fixture.Feedback.SummaryCalls);
+    }
+
+    [Theory]
+    [InlineData("0001-01-01", "1")]
+    [InlineData("9999-12-31", "9999")]
+    public async Task GetCostCalendar_AcceptsYearBoundaries(string date, string year)
+    {
+        using var fixture = new Fixture();
+        fixture.Events.Values.Add(CreateEvent(1, "Boundary", date, date, "speaker") with
+        {
+            Costs = new Dictionary<string, decimal> { ["Travel"] = 0m }
+        });
+
+        var result = await fixture.Function.GetCostCalendar(Request("speaker", year), default);
+
+        Assert.Single(Assert.IsType<CostCalendarItemDto[]>(Assert.IsType<OkObjectResult>(result).Value));
+    }
+
+    [Fact]
+    public async Task GetCostCalendar_SortsByDateThenCaseInsensitiveNameThenIdentifier()
+    {
+        using var fixture = new Fixture();
+        fixture.Events.ReversePageItems = true;
+        var first = CreateEvent(1, "alpha", "2026-01-01", "2026-01-01", "speaker");
+        var second = CreateEvent(2, "ALPHA", "2026-01-01", "2026-01-01", "speaker");
+        var third = CreateEvent(3, "Bravo", "2026-01-01", "2026-01-01", "speaker");
+        var last = CreateEvent(4, "Aardvark", "2026-02-01", "2026-02-01", "speaker");
+        fixture.Events.Values.AddRange(new[] { last, third, second, first }.Select(value => value with
+        {
+            Costs = new Dictionary<string, decimal> { ["Travel"] = 1m }
+        }));
+
+        var result = await fixture.Function.GetCostCalendar(Request("speaker", "2026"), default);
+
+        Assert.Equal([first.Id, second.Id, third.Id, last.Id],
+            Assert.IsType<CostCalendarItemDto[]>(Assert.IsType<OkObjectResult>(result).Value)
+                .Select(item => item.EventId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetCostCalendar_PropagatesSecondPageErrorsAndCancellationWithoutPartialResults(bool cancel)
+    {
+        using var fixture = new Fixture();
+        using var cancellation = new CancellationTokenSource();
+        for (var index = 1; index <= 101; index++)
+        {
+            fixture.Events.Values.Add(CreateEvent(index, "Event", "2026-01-01", "2026-01-01", "speaker") with
+            {
+                Costs = new Dictionary<string, decimal> { ["Travel"] = 1m }
+            });
+        }
+
+        Exception failure = cancel
+            ? new OperationCanceledException(cancellation.Token)
+            : new InvalidOperationException("Event search failed.");
+        fixture.Events.SearchFailure = failure;
+        fixture.Events.FailurePage = 2;
+
+        var actual = await Record.ExceptionAsync(() =>
+            fixture.Function.GetCostCalendar(Request("speaker", "2026"), cancellation.Token));
+
+        Assert.Same(failure, actual);
+        Assert.Equal([1, 2], fixture.Events.SearchCalls.Select(call => call.Criteria.Page));
+        Assert.All(fixture.Events.SearchCalls, call => Assert.Equal(cancellation.Token, call.CancellationToken));
+        Assert.Empty(fixture.Proposals.EventCalls);
+        Assert.Empty(fixture.Feedback.SummaryCalls);
     }
 
     [Fact]
@@ -337,6 +555,9 @@ public sealed class CalendarFunctionTests
     {
         public List<Event> Values { get; } = [];
         public List<(string UserId, EventSearchCriteria Criteria, CancellationToken CancellationToken)> SearchCalls { get; } = [];
+        public bool ReversePageItems { get; set; }
+        public Exception? SearchFailure { get; set; }
+        public int FailurePage { get; set; }
 
         public Task<PagedResult<Event>> SearchAsync(
             EventSearchCriteria criteria,
@@ -344,6 +565,11 @@ public sealed class CalendarFunctionTests
         {
             var userId = currentUser.UserId;
             this.SearchCalls.Add((userId, criteria, cancellationToken));
+            if (criteria.Page == this.FailurePage && this.SearchFailure is not null)
+            {
+                return Task.FromException<PagedResult<Event>>(this.SearchFailure);
+            }
+
             var matchingEvents = this.Values
                 .Where(value => value.OwnerId == userId)
                 .Where(value => criteria.Year is not int year ||
@@ -355,6 +581,11 @@ public sealed class CalendarFunctionTests
                 .ToArray();
             var pageSize = Math.Clamp(criteria.PageSize, 1, 100);
             var pageItems = matchingEvents.Skip((criteria.Page - 1) * pageSize).Take(pageSize).ToArray();
+            if (this.ReversePageItems)
+            {
+                Array.Reverse(pageItems);
+            }
+
             return Task.FromResult(new PagedResult<Event>(pageItems, criteria.Page, pageSize, matchingEvents.Length));
         }
 

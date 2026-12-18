@@ -97,7 +97,35 @@ public sealed class CalendarFunction(
             .ToArray());
     }
 
-    /// <summary>Validates the current-user query value and calendar year used by both endpoints.</summary>
+    /// <summary>Returns the current user's events with registered costs starting in a calendar year.</summary>
+    [Function(nameof(GetCostCalendar))]
+    public async Task<IActionResult> GetCostCalendar(
+        [HttpTrigger(AuthorizationLevel.Function, "get", Route = "calendar/costs")] HttpRequest request,
+        CancellationToken cancellationToken)
+    {
+        var validationError = this.ValidateRequest(request, out var year);
+        if (validationError is not null)
+        {
+            return validationError;
+        }
+
+        var allEvents = await this.LoadEventsForYearAsync(year, cancellationToken);
+        return new OkObjectResult(allEvents
+            .Where(value => value.StartDate.Year == year && value.Costs.Count > 0)
+            .Select(value => new CostCalendarItemDto(
+                value.Id,
+                value.Name,
+                value.StartDate,
+                value.EndDate,
+                value.Costs,
+                value.TotalCosts))
+            .OrderBy(item => item.StartDate)
+            .ThenBy(item => item.EventName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.EventId)
+            .ToArray());
+    }
+
+    /// <summary>Validates the current-user query value and calendar year used by the endpoints.</summary>
     private IActionResult? ValidateRequest(HttpRequest request, out int year)
     {
         if (!this.currentUser.TryInitialize(request.Query["userId"].ToString()))
