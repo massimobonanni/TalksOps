@@ -1,0 +1,9 @@
+@baseUrl = http://localhost:7147
+@functionKey = replace-with-function-key
+@userId = replace-with-speaker-user-id
+@year = 2026
+
+### Get the speaker's annual cost calendar
+GET {{baseUrl}}/api/calendar/costs?year={{year}}&userId={{userId}}
+x-functions-key: {{functionKey}}
+Accept: application/json

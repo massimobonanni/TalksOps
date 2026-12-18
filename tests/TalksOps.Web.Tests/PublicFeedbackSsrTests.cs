@@ -134,6 +134,22 @@ public sealed class PublicFeedbackSsrTests
         Assert.Equal(1, handler.Gets);
     }
 
+    [Fact]
+    public async Task CostManagement_IsPrivateAndDoesNotRequestSpeakerDataForAnonymousVisitor()
+    {
+        using var handler = new PublicFeedbackHandler();
+        await using var factory = CreateFactory(handler);
+        using var client = CreateClient(factory);
+        using var response = await client.GetAsync("/cost-management");
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains("/login", response.Headers.Location!.AbsolutePath);
+        Assert.DoesNotContain("Cost Management", html);
+        Assert.DoesNotContain("Private speaker data", html);
+        Assert.Equal(0, handler.Gets);
+    }
+
     private static HttpClient CreateClient(WebApplicationFactory<App> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions
         {

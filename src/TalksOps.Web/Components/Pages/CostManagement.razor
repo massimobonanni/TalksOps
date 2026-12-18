@@ -1,0 +1,295 @@
+@page "/cost-management"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@inject ITalksOpsApiClient Api
+@inject IJSRuntime JavaScript
+
+<PageTitle>Cost Management | TalksOps</PageTitle>
+
+<div class="page-heading">
+    <div><p class="eyebrow">YEAR AT A GLANCE</p><h1>Cost Management</h1></div>
+    <div class="year-control">
+        <button type="button" class="icon-button" aria-label="Previous year" disabled="@(this.Year == 1)" @onclick="() => ChangeYearAsync(-1)">&larr;</button>
+        <strong>@this.Year</strong>
+        <button type="button" class="icon-button" aria-label="Next year" disabled="@(this.Year == 9999)" @onclick="() => ChangeYearAsync(1)">&rarr;</button>
+    </div>
+</div>
+
+@if (this.IsLoading)
+{
+    <p class="empty-state" role="status">Loading costs...</p>
+}
+else if (this.ErrorMessage is not null)
+{
+    <div class="notice notice-error" role="alert">@this.ErrorMessage</div>
+    <button type="button" class="button button-secondary" @onclick="LoadAsync">Retry</button>
+}
+else if (this.Presentation is null || this.Presentation.Events.Count == 0)
+{
+    <section class="empty-state" role="status">
+        <h2>No costs recorded in @this.Year</h2>
+        <p>Events with costs in this year will appear here.</p>
+    </section>
+}
+else
+{
+    <section class="cost-calendar-chart-region" aria-labelledby="annual-cost-chart-heading">
+        <h2 id="annual-cost-chart-heading">Annual costs chart</h2>
+        @if (this.ChartErrorMessage is not null)
+        {
+            <p class="notice notice-error" role="alert">@this.ChartErrorMessage</p>
+        }
+        <ul class="cost-calendar-legend" aria-label="Annual cost chart legend">
+            @foreach (var category in this.Presentation.Categories)
+            {
+                <li @key="category.Name">
+                    <span class="cost-calendar-legend-swatch" style="--cost-category-color: @category.Color" aria-hidden="true"></span>
+                    @category.Name
+                    @if (string.Equals(category.Name, "Total", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <span> (category)</span>
+                    }
+                </li>
+            }
+        </ul>
+        <div class="cost-calendar-chart-viewport">
+            <div @ref="this.chartElement"
+                 class="cost-calendar-chart"
+                 data-year="@this.Year"
+                 role="img"
+                 aria-label="@($"Annual cost chart for {this.Year}. Complete text details are available in the monthly cost details.")"></div>
+        </div>
+    </section>
+    <section class="cost-calendar-summary" aria-labelledby="cost-calendar-summary-heading">
+        <h2 id="cost-calendar-summary-heading">Summary</h2>
+        <article class="cost-calendar-summary-item">
+            <span class="calendar-date">@this.Year</span>
+            <div class="cost-calendar-details">
+                <h3>Annual totals</h3>
+                <ul class="cost-calendar-costs">
+                    @foreach (var cost in this.Presentation.SummaryCosts)
+                    {
+                        <li @key="cost.Category.Name">
+                            <span class="cost-calendar-category" style="--cost-category-color: @cost.Category.Color">@cost.Category.Name</span>
+                            <span class="cost-calendar-amount">@cost.Amount.Display</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+            <dl class="cost-calendar-total">
+                <div><dt>Total</dt><dd>@this.Presentation.SummaryTotal.Display</dd></div>
+            </dl>
+        </article>
+    </section>
+    <div id="cost-calendar-details" class="calendar-months cost-calendar-months" tabindex="-1">
+        @foreach (var month in this.Presentation.Months)
+        {
+            <section class="calendar-month" @key="month.Month">
+                <h2>@CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month.Month)</h2>
+                @if (month.Events.Count == 0)
+                {
+                    <p class="month-empty">No costs</p>
+                }
+                else
+                {
+                    @foreach (var item in month.Events)
+                    {
+                        <article class="calendar-event cost-calendar-item" @key="item.EventId">
+                            <span class="calendar-date">@FormatDateRange(item)</span>
+                            <div class="cost-calendar-details">
+                                <h3>@item.EventName</h3>
+                                <ul class="cost-calendar-costs">
+                                    @foreach (var cost in item.Costs)
+                                    {
+                                        <li @key="cost.Category.Name">
+                                            <span class="cost-calendar-category" style="--cost-category-color: @cost.Category.Color">@cost.Category.Name</span>
+                                            <span class="cost-calendar-amount">@cost.Amount.Display</span>
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
+                            <dl class="cost-calendar-total">
+                                <div><dt>Total</dt><dd>@item.Total.Display</dd></div>
+                            </dl>
+                        </article>
+                    }
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [PersistentState]
+    public int? PersistedYear { get; set; }
+
+    [PersistentState]
+    public IReadOnlyList<CostCalendarItemDto>? PersistedItems { get; set; }
+
+    [PersistentState]
+    public string? PersistedErrorMessage { get; set; }
+
+    private int Year = DateTime.Today.Year;
+    private CostCalendarPresentation? Presentation;
+    private bool IsLoading;
+    private string? ErrorMessage;
+    private string? ChartErrorMessage;
+    private int requestVersion;
+    private int chartDataVersion;
+    private int renderedChartVersion = -1;
+    private ElementReference chartElement;
+    private IJSObjectReference? chartModule;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync()
+    {
+        if (this.PersistedYear == this.Year)
+        {
+            if (this.PersistedItems is not null)
+            {
+                this.Presentation = CostCalendarPresentation.Create(this.PersistedItems);
+                return Task.CompletedTask;
+            }
+
+            if (this.PersistedErrorMessage is not null)
+            {
+                this.ErrorMessage = this.PersistedErrorMessage;
+                return Task.CompletedTask;
+            }
+        }
+
+        return this.LoadAsync();
+    }
+
+    private async Task ChangeYearAsync(int offset)
+    {
+        if (offset is not (-1 or 1) || this.Year + offset is < 1 or > 9999)
+        {
+            return;
+        }
+
+        this.Year += offset;
+        await this.LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++this.requestVersion;
+        var year = this.Year;
+        this.IsLoading = true;
+        this.Presentation = null;
+        this.ErrorMessage = null;
+        this.ChartErrorMessage = null;
+        this.PersistedYear = null;
+        this.PersistedItems = null;
+        this.PersistedErrorMessage = null;
+        await this.ReleaseChartModuleAsync();
+
+        try
+        {
+            var items = await this.Api.GetCostCalendarAsync(year);
+            if (version == this.requestVersion)
+            {
+                this.Presentation = CostCalendarPresentation.Create(items);
+                this.PersistedYear = year;
+                this.PersistedItems = items;
+                this.chartDataVersion = version;
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException or IOException)
+        {
+            if (version == this.requestVersion)
+            {
+                this.ErrorMessage = $"Unable to load costs for {year}. Please try again.";
+                this.PersistedYear = year;
+                this.PersistedErrorMessage = this.ErrorMessage;
+            }
+        }
+        finally
+        {
+            if (version == this.requestVersion)
+            {
+                this.IsLoading = false;
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (this.disposed || this.Presentation is null || this.renderedChartVersion == this.chartDataVersion)
+        {
+            return;
+        }
+
+        this.renderedChartVersion = this.chartDataVersion;
+        try
+        {
+            this.chartModule ??= await this.JavaScript.InvokeAsync<IJSObjectReference>(
+                "import", $"./Components/Pages/CostManagement.razor.js");
+            await this.chartModule.InvokeVoidAsync("renderCostChart", this.chartElement, new
+            {
+                year = this.Year,
+                events = this.Presentation.Events.Select(item => new
+                {
+                    eventId = item.EventId,
+                    eventName = item.EventName,
+                    startDate = item.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    dateDisplay = item.StartDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
+                    total = (double)item.Total.Value,
+                    totalDisplay = item.Total.Display,
+                    costs = item.Costs.Select(cost => new
+                    {
+                        category = cost.Category.Name,
+                        value = (double)cost.Amount.Value,
+                        display = cost.Amount.Display,
+                        color = cost.Category.Color
+                    })
+                })
+            });
+        }
+        catch (Exception exception) when (exception is JSException or InvalidOperationException)
+        {
+            if (!this.disposed)
+            {
+                this.ChartErrorMessage = "Unable to render the chart. The monthly cost details are still available below.";
+                await this.InvokeAsync(this.StateHasChanged);
+            }
+        }
+    }
+
+    private async Task ReleaseChartModuleAsync()
+    {
+        if (this.chartModule is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await this.chartModule.InvokeVoidAsync("disposeAllCostCharts");
+            await this.chartModule.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            this.chartModule = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        this.disposed = true;
+        this.requestVersion++;
+        await this.ReleaseChartModuleAsync();
+    }
+
+    private static string FormatDateRange(CostCalendarEvent item)
+    {
+        var start = item.StartDate.ToString("MMM d", CultureInfo.InvariantCulture);
+        return item.EndDate == item.StartDate
+            ? start
+            : $"{start} – {item.EndDate.ToString("MMM d", CultureInfo.InvariantCulture)}";
+    }
+}

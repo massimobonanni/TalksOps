@@ -21,6 +21,7 @@ classDiagram
         +DeleteProposalAsync(eventId, proposalId, cancellationToken)
         +GetCalendarAsync(year, cancellationToken)
         +GetFeedbackCalendarAsync(year, cancellationToken)
+        +GetCostCalendarAsync(year, cancellationToken)
         +GetFeedbackSettingsAsync(eventId, proposalId, cancellationToken)
         +SaveFeedbackSettingsAsync(eventId, proposalId, request, cancellationToken)
         +ListFeedbackAsync(eventId, proposalId, cancellationToken)
@@ -40,6 +41,7 @@ classDiagram
     class EventDto
     class SessionProposalDto
     class CalendarEventDto
+    class CostCalendarItemDto
     class EventSearchRequest
     class SaveEventRequest
     class SaveSessionProposalRequest
@@ -66,6 +68,7 @@ classDiagram
     TalksOpsApiClient ..> EventDto
     TalksOpsApiClient ..> SessionProposalDto
     TalksOpsApiClient ..> CalendarEventDto
+    TalksOpsApiClient ..> CostCalendarItemDto
     TalksOpsApiClient ..> EventSearchRequest
     TalksOpsApiClient ..> SaveEventRequest
     TalksOpsApiClient ..> SaveSessionProposalRequest
@@ -95,6 +98,7 @@ Records below expose properties with the listed names and types. `EventDto` and 
 | `SessionProposalDto` | `Id: Guid`, `EventId: Guid`, `OwnerId: string`, `Title: string`, `Abstract: string`, `Notes: string`, `Status: ProposalStatus`, `CreatedAt: DateTimeOffset`, `UpdatedAt: DateTimeOffset`, `SubmissionDate: DateOnly?`. |
 | `CalendarEventDto` | `EventId: Guid`, `EventName: string`, `StartDate: DateOnly`, `EndDate: DateOnly`, `ProposalStatuses: IReadOnlyList<string>`, `OfficialWebsiteUrl: string?`, `CallForPapersUrl: string?`, `CallForPapersDeadline: DateOnly?`. |
 | `FeedbackCalendarItemDto` | `EventId`, `ProposalId`, `EventName`, `SessionTitle`, `StartDate`, `EndDate`, `FeedbackCount`, `CommentCount`, `AverageSessionRating`, and `AverageSpeakerRating`; no individual response or request metadata. |
+| `CostCalendarItemDto` | `EventId: Guid`, `EventName: string`, `StartDate` and `EndDate: DateOnly`, `Costs: IReadOnlyDictionary<string, decimal>` with stored names/amounts, and `TotalCosts: decimal`; contains no owner or currency fields. |
 | `EventSearchRequest` | `Year: int?`, `Name: string?`, `Location: string?`, `Page: int` (default 1), `PageSize: int` (default 20). |
 | `SaveEventRequest` | `Name: string`, `Location: string`, `StartDate: DateOnly`, `EndDate: DateOnly`, `Costs: IReadOnlyDictionary<string, decimal>`, `OfficialWebsiteUrl: string?`, `CallForPapersUrl: string?`, `CallForPapersDeadline: DateOnly?`, `Notes: string?` (optional multiline text, up to 32,768 UTF-16 code units). An omitted or null `Notes` field means no notes, including on update. |
 | `SaveSessionProposalRequest` | `Title: string`, `Abstract: string?`, `Notes: string?`, `SubmissionDate: DateOnly?`; fields accepted to create or update a proposal. |
@@ -130,6 +134,7 @@ Records below expose properties with the listed names and types. `EventDto` and 
 | `DeleteProposalAsync(eventId, proposalId, cancellationToken)` | Deletes a proposal. |
 | `GetCalendarAsync(year, cancellationToken)` | Gets calendar summaries for a year. |
 | `GetFeedbackCalendarAsync(year, cancellationToken)` | Gets the current speaker's annual session summaries from `api/calendar/feedback`, supplying the escaped user ID; errors or an empty response body are not converted to an empty list. Events qualify by start year, and only sessions with responses are returned. |
+| `GetCostCalendarAsync(year, cancellationToken)` | Gets the current speaker's annual cost items from `api/calendar/costs`, supplying the escaped user ID. Events qualify by start year and at least one registered cost entry (including zero-valued entries); an empty array is distinct from HTTP, deserialization, or empty-body failures. |
 | `ExportEventsAsync(from, to, cancellationToken)` | Gets a version 1 `EventsExportDocument` without event, session, or feedback IDs; includes transferable feedback and validity settings and remains optionally filtered by date. |
 | `ImportEventsAsync(document, cancellationToken)` | Imports an `EventsExportDocument` additively and returns event, session, and feedback counts. The server generates new event/session/feedback IDs, rebuilds internal settings references, and ignores IDs in older JSON files. Missing event notes or feedback/settings fields remain valid. See the [Core JSON format](../TalksOps.Core/README.md#import-and-export). |
 

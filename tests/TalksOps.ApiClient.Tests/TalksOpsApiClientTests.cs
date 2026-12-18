@@ -96,6 +96,64 @@ public sealed class TalksOpsApiClientTests
     }
 
     [Fact]
+    public async Task GetCostCalendarAsync_UsesCurrentUserAndPreservesCosts()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse("""
+            [{
+              "eventId":"11111111-1111-1111-1111-111111111111",
+              "eventName":"Conference",
+              "startDate":"2026-12-31",
+              "endDate":"2027-01-02",
+              "costs":{"Hotel":123.45,"Hotel ":0.10,"Flight":99.9},
+              "totalCosts":223.45
+            }]
+            """));
+
+        var item = Assert.Single(await CreateClient(handler, "speaker + &/1").GetCostCalendarAsync(2026));
+
+        Assert.Equal(HttpMethod.Get, handler.Method);
+        var uri = new Uri(handler.RequestUri);
+        Assert.Equal("/api/calendar/costs", uri.AbsolutePath);
+        Assert.Equal("?year=2026&userId=speaker%20%2B%20%26%2F1", uri.Query);
+        Assert.Equal(Guid.Parse("11111111-1111-1111-1111-111111111111"), item.EventId);
+        Assert.Equal("Conference", item.EventName);
+        Assert.Equal(new DateOnly(2026, 12, 31), item.StartDate);
+        Assert.Equal(new DateOnly(2027, 1, 2), item.EndDate);
+        Assert.Equal(123.45m, item.Costs["Hotel"]);
+        Assert.Equal(0.10m, item.Costs["Hotel "]);
+        Assert.Equal(99.9m, item.Costs["Flight"]);
+        Assert.Equal(223.45m, item.TotalCosts);
+    }
+
+    [Fact]
+    public async Task GetCostCalendarAsync_ReturnsEmptyArray()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse("[]"));
+
+        Assert.Empty(await CreateClient(handler, "speaker").GetCostCalendarAsync(2026));
+    }
+
+    [Fact]
+    public async Task GetCostCalendarAsync_RejectsNullResponse()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse("null"));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler, "speaker").GetCostCalendarAsync(2026));
+    }
+
+    [Fact]
+    public async Task GetCostCalendarAsync_PreservesHttpError()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler, "speaker").GetCostCalendarAsync(2026));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, error.StatusCode);
+    }
+
+    [Fact]
     public async Task FeedbackSpeakerReads_UseProposalRoutesAndCurrentUser()
     {
         var eventId = Guid.NewGuid();
