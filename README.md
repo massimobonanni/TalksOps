@@ -10,7 +10,7 @@ TalksOps is a .NET 10 application for managing speaking events, session proposal
 - Review a private annual Feedback calendar for the signed-in speaker's sessions with responses. Sessions appear only in the year and month their event starts, including imported feedback without settings. Each card shows total responses, responses with a non-blank comment, and session and speaker averages across all responses, displayed to one decimal out of 10; its icon opens session feedback management.
 - Review a private annual [Cost Management calendar](src/TalksOps.Web/README.md#annual-cost-management-calendar) for the signed-in speaker's events with recorded costs. The chart shows one equal-width stacked bar per event, and the **Summary** below it shows annual totals by category and overall. Each event appears once in its start month with its full date range. Zero-value entries remain visible, and amounts are rounded to two decimal places without a currency symbol or code.
 - Configure feedback periods for sessions, share participant feedback links and QR codes, and review received ratings/comments. **Export Feedback** saves a JSON array containing `sessionRating`, `speakerRating`, `comment`, and `timestamp`, without identifiers or participant request metadata. **Import Feedback** accepts that same array from a JSON file (maximum 10 MB) and adds entries to the selected session with their original timestamps and new IDs, without changing settings or existing feedback. Missing or null timestamps are set to the server's current UTC time at import. Import is available outside the collection period and without configured settings; importing the same file again adds duplicates.
-- Collect anonymous session and speaker ratings through a public feedback page. Feedback availability is enforced by the API; participant IP and user-agent metadata are captured server-side for diagnostics.
+- Collect anonymous session and speaker ratings through the separate `TalksOps.Vote` Razor Pages site. It has no login or speaker routes and calls the existing Functions endpoints server-side; the API controls the voting window and only an accepted `201` results in a confirmation. Its shared GET/POST limiter allows 60 requests per minute per IP observed by each Function instance. Since Vote calls the API server-side, the Function observes Vote's outbound address rather than the participant's address.
 - Import and export events, including optional event notes, proposals, feedback settings, and received feedback as version 1 JSON. Exports and the downloadable template omit event, session, and feedback IDs. Exports can be date-filtered; imports are additive and generate new IDs for records assigned to the current user. Older files without event notes or containing IDs remain supported; those IDs are ignored.
 - Optionally extract event details from a public call-for-papers page. The AI-assisted workflow fetches and cleans the page, asks a Microsoft Foundry model for structured event fields, and opens an editable, unsaved draft. The user reviews and saves it through the normal event workflow. Extraction is disabled by default and requires both UI enablement and backend Foundry configuration; requests are rate-limited per user and Function App instance.
 
@@ -24,11 +24,11 @@ TalksOps is a .NET 10 application for managing speaking events, session proposal
 - [Azure Tables persistence](src/TalksOps.Storage/README.md)
 - [Functions API](src/TalksOps.Functions/README.md)
 - [Blazor Server web application](src/TalksOps.Web/README.md)
-- [Razor Pages feedback site scaffold](src/TalksOps.Vote/README.md)
+- [Public Razor Pages feedback site](src/TalksOps.Vote/README.md)
 
 ## Deploy with Azure Developer CLI
 
-Install the latest stable version of the [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) before deploying. The latest stable release is **1.35.1** (checked October 13, 2026); this repository does not pin a minimum version. Confirm the installed version with `azd version`. You also need the .NET 10 SDK, Azure CLI, and Bicep CLI; see the [infrastructure guide](infra/README.md) for Azure permissions and other prerequisites.
+Install a current stable version of the [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) before deploying. This repository does not pin a minimum version; confirm the installed version with `azd version`. You also need the .NET 10 SDK, Azure CLI, and Bicep CLI; see the [infrastructure guide](infra/README.md) for Azure permissions and other prerequisites.
 
 Sign in, create an AZD environment, and set its required values. `AZURE_ENV_NAME` is set by `azd env new`; the deployment identity must be allowed to create role assignments.
 
@@ -43,19 +43,17 @@ azd env set AZURE_LOCATION <azure-region>
 
 Required environment values are `AZURE_ENV_NAME` (created with the environment), `AZURE_PROJECT_NAME`, `AZURE_SUBSCRIPTION_ID`, `AZURE_LOCATION`, and `AZURE_PRINCIPAL_ID` (the deployment identity's object ID).
 
-The `vote` service is declared in `azure.yaml`, but its App Service is not yet included in the infrastructure. Until that is provisioned, deploy the existing `api` and `web` services individually rather than deploying all services.
-
-Provision the Azure resources and deploy the existing services with:
+The `api`, `vote`, and `web` services are declared in `azure.yaml`. Bicep provisions the Vote and speaker Web Apps on the same Linux App Service plan. For the Vote cutover, deploy and verify Vote before deploying Web; do not use `azd up`, which can deploy all services in one operation. For a new environment, deploy the API after provisioning if it is not already running:
 
 ```powershell
 azd provision -e talksops-dev
 azd deploy api -e talksops-dev
+azd deploy vote -e talksops-dev
+# Smoke-test Vote before proceeding.
 azd deploy web -e talksops-dev
 ```
 
-> [!NOTE]
-> If you receive an error during `azd provision` related to a resource that already exists, try the command again.
-
+The Vote URL uses the Azure-provided HTTPS hostname and `/{sessionId}`. Old speaker-site feedback URLs return 404 without redirect and previously distributed QR codes must be regenerated. See the [ordered smoke test and cutover procedure](infra/README.md#ordered-vote-smoke-test-and-web-cutover) for endpoint checks and the concurrent test of the existing rate limit.
 
 To remove the environment, including its Azure resources and tenant app registration, run:
 
@@ -69,28 +67,47 @@ This teardown deletes the provisioned data as well. Review the target subscripti
 
 ```mermaid
 flowchart LR
-    Browser[Browser] --> Web[TalksOps.Web<br/>Blazor Server BFF]
-    Web -->|OpenID Connect| Identity[Microsoft identity platform]
-    Web -->|Server-side API calls; key for speaker routes| Api[TalksOps.Functions<br/>HTTP API]
-    Api --> Core[TalksOps.Core<br/>Domain and application services]
-    Core --> Storage[TalksOps.Storage<br/>Azure Tables repositories]
-    Storage -->|Managed identity| Tables[(Azure Tables: TalksOps, TokensConsumption, SessionsFeedback)]
-    Api -->|POST /api/events/extract| AI[TalksOps.AI<br/>Extraction service]
-    AI -->|HTTPS fetch and cleaned page content| Page[Public CFP page]
-    AI -->|Model request| Foundry[Microsoft Foundry<br/>gpt-4.1-nano]
-    Api -->|Managed identity| Foundry
+    subgraph SharedPlan[Shared Linux App Service plan]
+        Vote["TalksOps.Vote<br/>Razor Pages<br/>/{sessionId}"]
+        Web[TalksOps.Web<br/>Blazor Server BFF]
+    end
+    Participant[Participant browser]
+    Speaker[Speaker browser]
+    Identity[Microsoft identity platform]
+    Api[TalksOps.Functions<br/>HTTP API]
+    Core[TalksOps.Core<br/>Domain and application services]
+    Storage[TalksOps.Storage<br/>Azure Tables repositories]
+    Tables[(Application Azure Tables<br/>TalksOps, TokensConsumption, SessionsFeedback)]
+    AI[TalksOps.AI<br/>Extraction service]
+    Page[Public CFP page]
+    Foundry[Microsoft Foundry<br/>gpt-4.1-nano]
+    Vault[Key Vault]
+    FunctionStorage[(Separate Functions storage account)]
+    Insights[Application Insights]
+
+    Participant -->|HTTPS; no sign-in| Vote
+    Speaker -->|HTTPS| Web
+    Web -->|OpenID Connect| Identity
+    Web -->|Authenticated speaker calls; Function key server-side| Api
+    Vote -->|Server-side anonymous GET/POST<br/>no Function key| Api
+    Api --> Core
+    Core --> Storage
+    Storage -->|Function managed identity| Tables
+    Api -->|POST /api/events/extract| AI
+    AI -->|HTTPS fetch and cleaned page content| Page
+    AI -->|Model request<br/>Function managed identity| Foundry
     Api -.->|Structured fields for an unsaved draft| Web
-    Web -->|Anonymous participant feedback| Api
-    Vault[Key Vault] -->|Secret references| Web
-    Web -.-> Insights[Application Insights]
+    Vault -->|Key Vault references: Function key and web secret| Web
+    Api -->|Host and deployment package state| FunctionStorage
+    Web -.-> Insights
     Api -.-> Insights
 ```
 
-The Web app is the authenticated backend-for-frontend: it keeps the Function key server-side and derives the user ID from the signed-in principal. The Functions API handles event, proposal, calendar, import/export, and speaker feedback-management requests through Core services; Storage persists application data in Azure Tables. The private Feedback and Cost Management calendars return only the signed-in speaker's qualifying data; the separate anonymous participant feedback page is for submitting feedback during the configured availability window and does not expose summaries. For AI extraction, the API delegates to the separate `TalksOps.AI` project, which retrieves a public CFP page and calls the configured Foundry deployment. Extracted fields return to the Web app as a draft and are not persisted until the user saves the event. Successful model calls also write token usage metadata to the separate `TokensConsumption` table; this telemetry is best effort and never blocks extraction.
+The Web app is the authenticated backend-for-frontend: it keeps the Function key server-side and derives the user ID from the signed-in principal. The public Vote app is a separate, unauthenticated Razor Pages site on the same App Service plan; the browser talks only to Vote, which calls the anonymous feedback endpoints server-side. Those endpoints return `404` when a session is unavailable, do not cache responses, and share the existing in-memory limit of 60 requests per minute for each IP observed by each Function instance. Because the Function sees Vote's outbound connection, this IP is not the participant's original IP. The Functions API handles event, proposal, calendar, import/export, and speaker feedback-management requests through Core services; Storage persists application data in Azure Tables. The private Feedback and Cost Management calendars return only the signed-in speaker's qualifying data; Vote only collects feedback during the configured availability window and does not expose summaries. For AI extraction, the API delegates to the separate `TalksOps.AI` project, which retrieves a public CFP page and calls the configured Foundry deployment. Extracted fields return to the Web app as a draft and are not persisted until the user saves the event. Successful model calls also write token usage metadata to the separate `TokensConsumption` table; this telemetry is best effort and never blocks extraction.
 
 ## Functions API security and configuration
 
-Speaker-facing HTTP-triggered Functions require a Function key. The private annual cost calendar at `GET /api/calendar/costs` selects events by the authenticated speaker's owner ID, start year, and presence of at least one cost entry; its `userId` is supplied by the Web backend-for-frontend, not editable browser data. The participant routes `GET` and `POST /api/feedback/{sessionId}` are intentionally anonymous; the Function key remains server-side and is never sent to browser code or published as an infrastructure output. Configure the Functions host with `StorageUri` set to the Azure Table service endpoint, `StorageTableName` for events and proposals, `StorageTokensConsumptionTableName` for token usage (defaults to `TokensConsumption`), and `StorageFeedbackTableName` for feedback (defaults to `SessionsFeedback`). The Function App uses its managed identity through `DefaultAzureCredential` to access all three tables. Events, proposals, and feedback settings share `TalksOps`; events use `events|{ownerId}` partition keys, proposals use `sessions|{eventId}` and settings use `feedbacksettings|{sessionId}`. Token records are stored separately in `TokensConsumption`, partitioned by escaped user ID and keyed by a unique GUID. Anonymous submissions are stored in the separate `SessionsFeedback` table.
+Speaker-facing HTTP-triggered Functions require a Function key. The private annual cost calendar at `GET /api/calendar/costs` selects events by the authenticated speaker's owner ID, start year, and presence of at least one cost entry; its `userId` is supplied by the Web backend-for-frontend, not editable browser data. The participant routes `GET` and `POST /api/feedback/{sessionId}` are intentionally anonymous and called server-side by Vote; the Function key is never sent to Vote or browser code and is not published as an infrastructure output. These routes set `Cache-Control: no-store`; their shared fixed-window limiter allows exactly 60 requests per minute for each IP observed by each Function instance, across reads and submissions, and returns `429` with `Retry-After` when available. With Vote in front, the observed IP is its outbound address. Configure the Functions host with `StorageUri` set to the Azure Table service endpoint, `StorageTableName` for events and proposals, `StorageTokensConsumptionTableName` for token usage (defaults to `TokensConsumption`), and `StorageFeedbackTableName` for feedback (defaults to `SessionsFeedback`). The Function App uses its managed identity through `DefaultAzureCredential` to access all three tables. Events, proposals, and feedback settings share `TalksOps`; events use `events|{ownerId}` partition keys, proposals use `sessions|{eventId}` and settings use `feedbacksettings|{sessionId}`. Token records are stored separately in `TokensConsumption`, partitioned by escaped user ID and keyed by a unique GUID. Anonymous submissions are stored in the separate `SessionsFeedback` table.
 
 ### Local Functions development
 
