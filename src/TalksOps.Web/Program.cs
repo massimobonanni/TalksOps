@@ -64,6 +64,12 @@ app.UseAuthorization();
 
 app.UseAntiforgery();
 
+app.MapGet("/feedback/{sessionId:guid}", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Text("Feedback is not available.", "text/plain", statusCode: StatusCodes.Status404NotFound);
+}).AllowAnonymous();
+
 app.MapGet("/auth/login", (HttpContext context, IConfiguration configuration) =>
 {
     var returnUrl = GetLocalReturnUrl(context.Request.Query["returnUrl"]);
@@ -113,7 +119,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .Add(endpointBuilder =>
     {
-        // The public feedback page needs the interactive transport, while route authorization stays in AuthorizeRouteView.
+        // Anonymous pages need the interactive transport; route authorization stays in AuthorizeRouteView.
         if (endpointBuilder is Microsoft.AspNetCore.Routing.RouteEndpointBuilder routeEndpoint
             && routeEndpoint.RoutePattern.RawText is { } route
             && (route.Equals("/_blazor", StringComparison.Ordinal)
