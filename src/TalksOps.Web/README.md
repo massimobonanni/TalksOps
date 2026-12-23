@@ -148,7 +148,7 @@ The page shows the imported count and refreshes the newest-first list, feedback 
 
 ## Public participant feedback
 
-The participant form is hosted by [TalksOps.Vote](../TalksOps.Vote/README.md). Legacy `/feedback/{sessionId}` URLs on the speaker app return HTTP 404 with `Feedback is not available.`, without a redirect or login; previously distributed QR codes must be regenerated. The private `/feedback` calendar remains available to authenticated speakers.
+The participant form is hosted by [TalksOps.Vote](../TalksOps.Vote/README.md). Legacy `/feedback/{sessionId}` URLs on the speaker app return HTTP 404 with `Feedback is not available.`, without a redirect or login; previously distributed QR codes must be regenerated. The private `/feedback` calendar remains available to authenticated speakers. For releases, provision first, then deploy and verify Vote before deploying this Web app; see the [ordered cutover smoke test](../../infra/README.md#ordered-vote-smoke-test-and-web-cutover).
 
 ## Import and export
 

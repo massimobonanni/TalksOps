@@ -40,7 +40,7 @@ builder.Services.AddKeyedSingleton<PartitionedRateLimiter<string>>(
     (_, _) => PartitionedRateLimiter.Create<string, string>(ipAddress =>
         RateLimitPartition.GetFixedWindowLimiter(ipAddress, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 60,
+            PermitLimit = FeedbackFunctions.PublicFeedbackRateLimitPermitLimit,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
             AutoReplenishment = true

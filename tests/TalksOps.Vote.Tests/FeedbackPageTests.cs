@@ -97,6 +97,13 @@ public sealed class FeedbackPageTests
         Assert.DoesNotContain("Thank you!", body);
         Assert.Contains(apiStatus == HttpStatusCode.NotFound
             ? "Feedback is not available." : "feedback", body, StringComparison.OrdinalIgnoreCase);
+        if (apiStatus == HttpStatusCode.NotFound)
+        {
+            Assert.DoesNotContain("Example event", body);
+            Assert.DoesNotContain("Example session", body);
+            Assert.DoesNotContain("<form", body);
+        }
+
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal(HttpMethod.Post, handler.Requests[1].Method);
         Assert.True(response.Headers.CacheControl?.NoStore);

@@ -50,7 +50,7 @@ azd env set AZURE_PRINCIPAL_TYPE User
 
 ## Provision and deploy
 
-No Azure environment is selected or deployed by this repository change. Choose the tenant, subscription, region, and environment before running any cloud-changing command:
+This guide does not select or deploy an Azure environment. Choose the tenant, subscription, region, and environment before running any cloud-changing command. For the Vote cutover, do not use `azd up`: it can deploy the speaker app before Vote has passed its smoke test. Follow the ordered procedure below.
 
 ```powershell
 az login
@@ -59,12 +59,56 @@ azd env new talksops-dev
 azd env set AZURE_PROJECT_NAME talksops-dev
 azd env set AZURE_SUBSCRIPTION_ID <subscription-id>
 azd env set AZURE_LOCATION <azure-region>
-azd up -e talksops-dev
+azd provision -e talksops-dev
 ```
 
 `AZURE_WEB_PLAN_SKU` selects the Linux App Service plan SKU for the web app and defaults to `B1`. Set it before provisioning to choose another SKU, for example `azd env set AZURE_WEB_PLAN_SKU F1`; examples also include `S1` and `P1v3`. Free and Shared tiers run without Always On. SKU availability depends on the selected Azure region.
 
 AI event extraction is disabled by default through the `aiExtractionEnabled` Bicep parameter. Enable it explicitly only after Foundry access and model capacity are ready. The backend rate limit defaults to one extraction request per user per 60-second window and can be configured with `eventExtractionRateLimitPermitLimit` and `eventExtractionRateLimitWindowSeconds`; it is per Function App instance, so scale-out increases the aggregate allowance.
+
+## Ordered Vote smoke test and Web cutover
+
+Run this sequence in the explicitly selected AZD environment. Provisioning creates the Vote app and updates the speaker app configuration, but does not deploy either app. Deploy the API first only when that environment does not already have a working Functions deployment; Vote must be able to reach the existing anonymous feedback endpoints.
+
+```powershell
+$environment = "talksops-dev"
+azd provision -e $environment
+# Only for a new environment or an environment without a deployed Functions app:
+azd deploy api -e $environment
+azd deploy vote -e $environment
+```
+
+Before deploying `web`, smoke-test the provisioned Vote hostname (use a session ID whose feedback window is open):
+
+```powershell
+$voteBaseUrl = (azd env get-value FEEDBACK_PUBLIC_BASE_URL -e $environment).TrimEnd("/")
+$openSessionId = "<open-session-guid>"
+$unknownSessionId = [guid]::NewGuid()
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/$openSessionId"
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/"
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/login"
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/events"
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/feedback"
+curl.exe --silent --show-error --output NUL --write-out "%{http_code}`n" "$voteBaseUrl/$unknownSessionId"
+```
+
+The open session must return `200` with `Cache-Control: no-store`, its titles, and a form. The root, login/speaker routes, and an unknown or closed session must return `404` without redirects, titles, or a form. Submit one valid vote through the page and verify its confirmation; the Vote page confirms only after the Functions API returns `201`. Also verify that a stale form submitted after its session closes shows the unavailable `404` and no confirmation. Use a disposable test session for submissions that should not become real feedback.
+
+Exercise the existing limiter with concurrent public reads and submissions from one source IP. The focused Functions test below issues 31 concurrent reads and 30 submissions against one in-memory Function-instance limiter and verifies exactly 60 accepted requests, one `429`, and `Retry-After`:
+
+```powershell
+dotnet test tests\TalksOps.Functions.Tests\TalksOps.Functions.Tests.csproj --filter "FullyQualifiedName~PublicOperations_ConcurrentReadsAndSubmissionsShareExactPerIpLimit"
+```
+
+For an Azure concurrency check, use a disposable open session and observe the existing `429`/`Retry-After` behavior when requests share the same IP and Function instance. The Function observes the Vote app's outbound address, and scale-out can distribute requests across Function instances; therefore the aggregate number accepted by a live burst can vary. Do not treat a higher aggregate allowance as a regression or introduce a separate capacity/throughput threshold. The test creates feedback, so only use test data that can be discarded.
+
+Only after Vote passes these checks, deploy the speaker app so its generated links and QR codes switch to the Vote hostname and its legacy public route is retired:
+
+```powershell
+azd deploy web -e $environment
+```
+
+Finally verify speaker sign-in, that the shared link and decoded QR use `https://<vote-hostname>/<sessionId>`, and that the legacy speaker `/feedback/{sessionId}` route remains `404`. Do not deploy all services together during this cutover.
 
 ### AZD lifecycle hooks
 
