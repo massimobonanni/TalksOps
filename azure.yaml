@@ -33,3 +33,5 @@ services:
     project: src/TalksOps.Vote
     language: csharp
     host: appservice
+    uses:
+      - web

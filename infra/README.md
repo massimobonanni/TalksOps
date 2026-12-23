@@ -70,6 +70,8 @@ AI event extraction is disabled by default through the `aiExtractionEnabled` Bic
 
 Run this sequence in the explicitly selected AZD environment. Provisioning creates the Vote app and updates the speaker app configuration, but does not deploy either app. Deploy the API first only when that environment does not already have a working Functions deployment; Vote must be able to reach the existing anonymous feedback endpoints.
 
+For a combined service deploy, `azure.yaml` declares `vote` as using `web`, so azd deploys Web before Vote. This ordering does not coordinate separate azd processes. For the initial cutover below, deploy the services individually so Vote can be verified before deploying Web.
+
 ```powershell
 $environment = "talksops-dev"
 azd provision -e $environment
