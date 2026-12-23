@@ -29,7 +29,25 @@ public sealed class FeedbackPageTests
         Assert.Contains("Example event", body);
         Assert.Contains("Example session", body);
         Assert.Contains("<form", body);
+        Assert.Contains("feedback.css", body);
+        Assert.Equal(10, Regex.Matches(body, "type=\"radio\" name=\"Input.SessionRating\"").Count);
+        Assert.Equal(10, Regex.Matches(body, "type=\"radio\" name=\"Input.SpeakerRating\"").Count);
+        Assert.Contains("Choose a rating", body);
         Assert.Equal((HttpMethod.Get, PathForApi()), Assert.Single(handler.Requests));
+    }
+
+    [Fact]
+    public async Task FeedbackAssets_AreServed()
+    {
+        await using var factory = CreateFactory(new ApiHandler());
+        using var client = CreateClient(factory);
+
+        using var css = await client.GetAsync("/feedback.css");
+        using var script = await client.GetAsync("/feedback.js");
+
+        Assert.Equal(HttpStatusCode.OK, css.StatusCode);
+        Assert.Contains(".rating-option", await css.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
     }
 
     [Theory]
@@ -143,6 +161,24 @@ public sealed class FeedbackPageTests
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Contains("The comment cannot exceed 4000 characters.", body);
+        Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
+    [Fact]
+    public async Task InvalidSubmission_PreservesSelectedRatings()
+    {
+        var handler = new ApiHandler(Available(), Available());
+        await using var factory = CreateFactory(handler);
+        using var client = CreateClient(factory);
+        var token = await GetTokenAsync(client);
+
+        using var response = await SubmitAsync(client, token, "3", "7", new string('a', 4001));
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Matches("name=\"Input.SessionRating\" value=\"3\" checked=\"checked\"", body);
+        Assert.Matches("name=\"Input.SpeakerRating\" value=\"7\" checked=\"checked\"", body);
+        Assert.Contains("3/10", body);
+        Assert.Contains("7/10", body);
         Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
     }
 
