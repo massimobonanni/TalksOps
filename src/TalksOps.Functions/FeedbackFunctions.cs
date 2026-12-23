@@ -22,6 +22,9 @@ public sealed class FeedbackFunctions(
     /// <summary>The DI key for the anonymous feedback limiter.</summary>
     public const string RateLimiterKey = "AnonymousFeedback";
 
+    /// <summary>The per-IP request limit shared by anonymous feedback reads and submissions.</summary>
+    public const int PublicFeedbackRateLimitPermitLimit = 60;
+
     /// <summary>The maximum participant comment length.</summary>
     public const int MaxCommentLength = 4000;
 

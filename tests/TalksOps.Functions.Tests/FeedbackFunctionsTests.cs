@@ -655,6 +655,42 @@ public sealed class FeedbackFunctionsTests
         Assert.IsType<OkObjectResult>(await fixture.Function.GetPublicFeedback(otherIp, fixture.SessionId, default));
     }
 
+    [Fact]
+    public async Task PublicOperations_ConcurrentReadsAndSubmissionsShareExactPerIpLimit()
+    {
+        using var fixture = new Fixture(FeedbackFunctions.PublicFeedbackRateLimitPermitLimit);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var submissionCount = FeedbackFunctions.PublicFeedbackRateLimitPermitLimit / 2;
+        var readCount = FeedbackFunctions.PublicFeedbackRateLimitPermitLimit - submissionCount + 1;
+        var requests = Enumerable.Range(0, readCount + submissionCount)
+            .Select(index => Task.Run(async () =>
+            {
+                await start.Task;
+                var isSubmission = index >= readCount;
+                var request = isSubmission
+                    ? Request("""{"sessionRating":8,"speakerRating":9}""")
+                    : Request();
+                var result = isSubmission
+                    ? await fixture.Function.SubmitFeedback(request, fixture.SessionId, default)
+                    : await fixture.Function.GetPublicFeedback(request, fixture.SessionId, default);
+                return (result, request);
+            }))
+            .ToArray();
+
+        start.SetResult();
+        var results = await Task.WhenAll(requests);
+
+        Assert.Equal(FeedbackFunctions.PublicFeedbackRateLimitPermitLimit,
+            results.Count(item => item.result is OkObjectResult or StatusCodeResult));
+        Assert.Contains(results, item => item.result is OkObjectResult);
+        Assert.Contains(results, item => item.result is StatusCodeResult);
+        var limited = Assert.Single(results,
+            item => item.result is ObjectResult { StatusCode: StatusCodes.Status429TooManyRequests });
+        Assert.Equal("rate_limited", Assert.IsType<ApiErrorDto>(
+            Assert.IsType<ObjectResult>(limited.result).Value).Code);
+        Assert.True(int.Parse(limited.request.HttpContext.Response.Headers.RetryAfter.ToString()) > 0);
+    }
+
     private static string SettingsBody(string user) => JsonSerializer.Serialize(
         new ApiRequest<SaveFeedbackSettingsRequest>(user,
             new SaveFeedbackSettingsRequest(DateTimeOffset.Parse("2026-01-01T00:00:00Z"),
@@ -688,12 +724,13 @@ public sealed class FeedbackFunctionsTests
         public OwnedServices Owned { get; }
         public FeedbackFunctions Function { get; }
 
-        public Fixture(int permitLimit = 100)
+        public Fixture(int permitLimit = FeedbackFunctions.PublicFeedbackRateLimitPermitLimit)
         {
             this.limiter = PartitionedRateLimiter.Create<string, string>(ip =>
                 RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
                 {
-                    PermitLimit = permitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                    PermitLimit = permitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                    AutoReplenishment = true
                 }));
             this.Feedback = new StubFeedbackService(Guid.Parse(this.SessionId), Guid.Parse(this.EventId), this.Clock.Now);
             this.Owned = new OwnedServices(this.CurrentUser, Guid.Parse(this.EventId), Guid.Parse(this.SessionId));

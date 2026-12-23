@@ -9,12 +9,13 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
-using QRCoder;
+using StbImageSharp;
 using TalksOps.ApiClient;
 using TalksOps.ApiClient.Contracts;
 using TalksOps.Core.Contracts;
 using TalksOps.Core.Domain;
 using TalksOps.Web.Components.Pages;
+using ZXing;
 using SessionFeedback = TalksOps.Web.Components.Pages.SessionFeedback;
 
 namespace TalksOps.Web.Tests;
@@ -305,15 +306,12 @@ public sealed class SessionFeedbackUiTests : BunitContext
     }
 
     [Theory]
-    [InlineData("https://public.example.com")]
-    [InlineData("https://public.example.com/app/")]
-    public void QrDownload_EncodesConfiguredAbsoluteUrlAndDownloadsMatchingPng(string baseUrl)
+    [InlineData("https://vote.example.com", "https", "vote.example.com")]
+    [InlineData("https://vote.example.com/app/", "https", "vote.example.com")]
+    [InlineData("http://localhost:5000/", "http", "localhost")]
+    public void QrDownload_EncodesDisplayedRootUrlAndDownloadsMatchingPng(string baseUrl, string scheme, string hostname)
     {
         using var handler = new FeedbackHandler();
-        var url = $"{baseUrl.TrimEnd('/')}/feedback/{handler.Proposal.Id:D}";
-        using var data = QRCodeGenerator.GenerateQrCode(url, QRCodeGenerator.ECCLevel.M);
-        using var png = new PngByteQRCode(data);
-        var expected = png.GetGraphic(8);
         byte[]? downloaded = null;
         var module = this.JSInterop.SetupModule(_ => true);
         module.SetupVoid("downloadFile", invocation =>
@@ -328,12 +326,27 @@ public sealed class SessionFeedbackUiTests : BunitContext
         }).SetVoidResult();
         var component = this.RenderPage(handler, baseUrl);
         component.WaitForAssertion(() => Assert.Single(component.FindAll("img")));
-        Assert.Equal(url, component.Find("#feedback-public-link").GetAttribute("href"));
-        Assert.Equal($"data:image/png;base64,{Convert.ToBase64String(expected)}", component.Find("img").GetAttribute("src"));
+        var link = component.Find("#feedback-public-link");
+        var url = Assert.IsType<string>(link.GetAttribute("href"));
+        var uri = new Uri(url);
+        Assert.Equal(scheme, uri.Scheme);
+        Assert.Equal(hostname, uri.Host);
+        Assert.Equal(new Uri(baseUrl).Port, uri.Port);
+        Assert.Equal($"/{handler.Proposal.Id:D}", uri.AbsolutePath);
+        Assert.Equal(url, link.TextContent);
+        var imageSource = Assert.IsType<string>(component.Find("img").GetAttribute("src"));
+        const string prefix = "data:image/png;base64,";
+        Assert.StartsWith(prefix, imageSource);
+        var displayed = Convert.FromBase64String(imageSource[prefix.Length..]);
 
         component.Find("#download-feedback-qr").Click();
 
-        component.WaitForAssertion(() => Assert.Equal(expected, downloaded));
+        component.WaitForAssertion(() => Assert.Equal(displayed, downloaded));
+        var image = ImageResult.FromMemory(Assert.IsType<byte[]>(downloaded), ColorComponents.RedGreenBlueAlpha);
+        var source = new RGBLuminanceSource(image.Data, image.Width, image.Height, RGBLuminanceSource.BitmapFormat.RGBA32);
+        var result = new BarcodeReaderGeneric().Decode(source);
+        Assert.NotNull(result);
+        Assert.Equal(url, result.Text);
     }
 
     [Theory]

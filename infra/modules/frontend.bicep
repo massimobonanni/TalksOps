@@ -4,6 +4,9 @@ param location string
 @description('App Service name for the Blazor Server BFF.')
 param webAppName string
 
+@description('App Service name for the public feedback site.')
+param voteAppName string
+
 @description('Linux App Service plan name.')
 param webPlanName string
 
@@ -24,9 +27,6 @@ param appInsightsConnectionString string
 
 @description('Whether the AI event extraction feature is available in the web UI.')
 param aiExtractionEnabled bool = true
-
-@description('Public HTTPS base URL for participant feedback links.')
-param feedbackPublicBaseUrl string
 
 @description('Common resource tags.')
 param tags object
@@ -54,6 +54,36 @@ resource webPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   }
   properties: {
     reserved: true
+  }
+}
+
+resource voteApp 'Microsoft.Web/sites@2024-04-01' = {
+  name: voteAppName
+  location: location
+  kind: 'app,linux'
+  tags: union(tags, {
+    'azd-service-name': 'vote'
+  })
+  properties: {
+    serverFarmId: webPlan.id
+    httpsOnly: true
+    siteConfig: {
+      linuxFxVersion: 'DOTNETCORE|10.0'
+      alwaysOn: webPlanTier != 'Free' && webPlanTier != 'Shared'
+      http20Enabled: true
+      minTlsVersion: '1.2'
+      ftpsState: 'Disabled'
+      appSettings: [
+        {
+          name: 'WEBSITE_RUN_FROM_PACKAGE'
+          value: '1'
+        }
+        {
+          name: 'TalksOpsApi__BaseAddress'
+          value: functionEndpoint
+        }
+      ]
+    }
   }
 }
 
@@ -103,7 +133,7 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         }
         {
           name: 'Feedback__PublicBaseUrl'
-          value: feedbackPublicBaseUrl
+          value: 'https://${voteApp.properties.defaultHostName}'
         }
         {
           name: 'TalksOpsApi__FunctionKey'
@@ -125,4 +155,4 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
 output webAppName string = webApp.name
 output webEndpoint string = 'https://${webApp.properties.defaultHostName}'
 output webPrincipalId string = webApp.identity.principalId
-output feedbackPublicBaseUrl string = feedbackPublicBaseUrl
+output feedbackPublicBaseUrl string = 'https://${voteApp.properties.defaultHostName}'

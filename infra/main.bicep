@@ -14,9 +14,6 @@ param location string
 @description('Azure Table name used by TalksOps session-feedback data.')
 param feedbackTableName string = 'SessionsFeedback'
 
-@description('Optional public HTTPS base URL for participant feedback links; defaults to the App Service host.')
-param feedbackPublicBaseUrl string = ''
-
 @description('Linux App Service plan SKU for the web application.')
 param webPlanSku string = 'B1'
 
@@ -49,9 +46,7 @@ var dataStorageAccountName = take('${abbreviations.st}${suffix}${compactProject}
 var functionStorageAccountName = take('${abbreviations.st}func${suffix}${compactProject}', 24)
 var keyVaultName = take('${abbreviations.kv}-${compactProject}-${suffix}', 24)
 var webAppName = take('${abbreviations.app}-${environmentName}-web-${suffix}', 60)
-var publicFeedbackBaseUrl = empty(feedbackPublicBaseUrl)
-  ? 'https://${webAppName}.azurewebsites.net'
-  : feedbackPublicBaseUrl
+var voteAppName = take('${abbreviations.app}-${environmentName}-vote-${suffix}', 60)
 var functionAppName = take('${abbreviations.app}-${environmentName}-api-${suffix}', 60)
 var appInsightsName = take('${abbreviations.appi}-${environmentName}-${suffix}', 60)
 var foundryAccountName = take('${abbreviations.app}-${environmentName}-ai-${suffix}', 64)
@@ -147,6 +142,7 @@ module frontend 'modules/frontend.bicep' = {
   params: {
     location: location
     webAppName: webAppName
+    voteAppName: voteAppName
     webPlanName: webPlanName
     webPlanSku: webPlanSku
     functionEndpoint: backend.outputs.functionEndpoint
@@ -154,7 +150,6 @@ module frontend 'modules/frontend.bicep' = {
     loginEndpoint: environment().authentication.loginEndpoint
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
     aiExtractionEnabled: aiExtractionEnabled
-    feedbackPublicBaseUrl: publicFeedbackBaseUrl
     tags: tags
   }
 }

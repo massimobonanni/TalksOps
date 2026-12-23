@@ -1,6 +1,6 @@
 # TalksOps.Web
 
-`TalksOps.Web` is the authenticated server-side Blazor application and backend-for-frontend. It presents event/proposal and session-feedback management plus an annual calendar, and provides an anonymous participant feedback page. The Blazor transport endpoints are anonymous so that page can establish its interactive circuit; `AuthorizeRouteView` continues to protect authenticated routes. It calls the Functions API through `ITalksOpsApiClient`, derives speaker caller IDs from the authenticated principal, and keeps the Function key in server-side configuration.
+`TalksOps.Web` is the authenticated server-side Blazor application and backend-for-frontend. It presents event/proposal and session-feedback management plus an annual calendar. Participant feedback is hosted separately by `TalksOps.Vote`. The Blazor transport endpoints remain anonymous; `AuthorizeRouteView` continues to protect authenticated routes. It calls the Functions API through `ITalksOpsApiClient`, derives speaker caller IDs from the authenticated principal, and keeps the Function key in server-side configuration.
 
 ## Class diagram
 
@@ -34,8 +34,6 @@ classDiagram
         +string? ReturnUrl
     }
     class SessionFeedbackPage
-    class PublicFeedbackPage
-    class PublicLayout
     class WebCurrentUserContext {
         +string UserId
         +SetPrincipal(authenticatedPrincipal)
@@ -63,8 +61,6 @@ classDiagram
     CostManagementPage --> ITalksOpsApiClient
     CostManagementPage ..> CostCalendarPresentation
     SessionFeedbackPage --> ITalksOpsApiClient
-    PublicFeedbackPage --> ITalksOpsApiClient
-    PublicFeedbackPage --> PublicLayout
     CalendarPage ..> CalendarStateClassifier
     LoginPage ..> Program : /auth/login
 ```
@@ -84,7 +80,6 @@ Razor component code-behind members are private unless explicitly identified as 
 | `Login.razor` (`/login`) | Public nullable `ReturnUrl` property is bound from the query. Private `ReturnUrlValue` defaults an empty return URL to `/events`; the page is anonymous and starts `/auth/login`. |
 | `Home.razor` (`/`) | Authenticated route; `OnInitialized` redirects to `/events`. |
 | `SessionFeedback.razor` (`/events/{eventId}/proposals/{proposalId}/feedback`) | Authenticated feedback settings, sharing, results, and JSON transfer page; calls the API only for the owning speaker. `ExportFeedbackAsync` exports transferable feedback; `SelectImportFile` selects a file; `ImportFeedbackAsync` imports it and refreshes the list and summary. |
-| `PublicFeedback.razor` (`/feedback/{sessionId}`) | Anonymous participant page using `PublicLayout`; loads availability/title, submits only ratings and comment, and sets SSR status/cache headers for public responses. |
 
 The event editor also supports optional multiline notes, loaded when editing and cleared for a new event. Search results show a focusable notes icon with the full text in its tooltip and accessible label only when the notes contain non-whitespace characters.
 
@@ -104,7 +99,7 @@ The authenticated **Feedback** page starts at the current year and offers previo
 
 The single-column view shows all 12 months when there are results, or one annual empty state otherwise. Each card has three summary boxes: total responses and responses with a non-blank comment; average session rating; and average speaker rating. Both averages include every response and are displayed to one decimal out of 10. The feedback icon opens the corresponding private session management page. Loading and errors are shown explicitly, with retry for the selected year.
 
-This private summary is distinct from the anonymous `/feedback/{sessionId}` participant form, which does not display collected results and is available only during the configured period.
+This private summary is distinct from the participant form hosted by `TalksOps.Vote`.
 
 ## Annual cost management calendar
 
@@ -124,7 +119,7 @@ The authenticated `/events/{eventId}/proposals/{proposalId}/feedback` page is li
 
 Set start/end local date-times and a named time zone (IANA IDs where supported). Existing UTC instants are displayed in the saved zone. Changing the zone keeps the entered wall times; saving converts them to UTC and requires start before end. Times skipped or repeated by daylight saving are rejected for correction. Saving reloads feedback, which is always shown newest first with UTC timestamps. A failed refresh is explicit and disables export until Refresh succeeds.
 
-Configure `Feedback:PublicBaseUrl` (or `Feedback__PublicBaseUrl`) on the Web server, for example `https://talksops.example.com` or `https://talksops.example.com/app`. The QR encodes this base plus `/feedback/{proposalId}`; it never uses request headers or the browser host. Only absolute HTTP(S) URLs without credentials, query or fragment are accepted. Missing/invalid configuration disables QR download with a visible error but does not block settings or feedback management. QRCoder generates PNG server-side without an external QR service or platform-specific drawing dependency. The participant Web page is implemented separately.
+Configure `Feedback:PublicBaseUrl` (or `Feedback__PublicBaseUrl`) on the Web server with the Vote site's public origin, for example `https://vote.example.com`. Bicep supplies the Vote app's HTTPS hostname. The link and QR use that origin plus `/{proposalId}`; any path in the configured base is ignored, and request headers or the browser host are never used. Only absolute HTTP(S) URLs without credentials, query or fragment are accepted. Missing/invalid configuration disables QR download with a visible error but does not block settings or feedback management. QRCoder generates PNG server-side without an external QR service or platform-specific drawing dependency. The participant Web page is implemented separately.
 
 **Export Feedback** exports an array containing only `sessionRating`, `speakerRating`, `comment` and the original `timestamp`, newest first. Empty feedback exports as `[]`. IDs, IP, user-agent and other request metadata are excluded. QR and JSON downloads reuse the existing stream download module, with explicit PNG/JSON MIME types.
 
@@ -153,11 +148,7 @@ The page shows the imported count and refreshes the newest-first list, feedback 
 
 ## Public participant feedback
 
-`/feedback/{sessionId}` is anonymous, including the initial SSR request under the fallback authorization policy. It uses a separate public layout without account navigation or current-user context. Only the public API's session title is displayed, and only when feedback is available; no speaker details are fetched or shown.
-
-Both whole-number ratings (session and speaker, 1–10) are required and start empty. The comment is optional, with a 4000-character limit. Sending disables the form to prevent concurrent submissions; success replaces it with a confirmation. API validation, size, rate-limit and connection errors are visible and allow retry without clearing the entered values. An unavailable GET or POST removes the title and form and displays the same generic unavailable message.
-
-The API is authoritative for availability: it checks the UTC validity window again on POST, including after reading the body, so an already-open form cannot submit outside the period. An initial unavailable Web request returns **404**, not a successful SSR response with an error message. Public SSR responses use `Cache-Control: no-store`; rendering must remain non-streaming so the availability check finishes before the response starts. Interactive navigation shows the same unavailable state. Public API calls contain no user ID, and any configured Function key remains server-side.
+The participant form is hosted by [TalksOps.Vote](../TalksOps.Vote/README.md). Legacy `/feedback/{sessionId}` URLs on the speaker app return HTTP 404 with `Feedback is not available.`, without a redirect or login; previously distributed QR codes must be regenerated. The private `/feedback` calendar remains available to authenticated speakers. For releases, provision first, then deploy and verify Vote before deploying this Web app; see the [ordered cutover smoke test](../../infra/README.md#ordered-vote-smoke-test-and-web-cutover).
 
 ## Import and export
 
@@ -171,7 +162,7 @@ Relevant settings (JSON or environment/user-secrets configuration):
 
 | Setting | Purpose |
 | --- | --- |
-| `Feedback:PublicBaseUrl` | Absolute public Web base URL used exclusively to build the feedback link and downloadable PNG QR. |
+| `Feedback:PublicBaseUrl` | Absolute Vote site base URL whose origin is used to build the feedback link and downloadable PNG QR. |
 | `TalksOpsApi:BaseAddress` | Functions host base URL; defaults to `http://localhost:7071/`. |
 | `TalksOpsApi:FunctionKey` | Optional server-side Function key sent as `x-functions-key`; configure only when the local host requires it. |
 | `Features:AiExtraction` | Shows or hides the extraction dropdown beside **New event** on the Events page. Defaults to `false` in both `appsettings.json` and `appsettings.Development.json`; enable it only when the Functions backend is configured for extraction. |
