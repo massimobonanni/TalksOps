@@ -1,0 +1,60 @@
+@page "/{sessionId:guid}"
+@model FeedbackModel
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session feedback | TalksOps</title>
+</head>
+<body>
+    <main>
+        @if (Model.Feedback is not null)
+        {
+            <p>@Model.Feedback.EventTitle</p>
+            <h1>@Model.Feedback.Title</h1>
+        }
+        else
+        {
+            <h1>Session feedback</h1>
+        }
+
+        @if (Model.ErrorMessage is not null)
+        {
+            <p role="alert">@Model.ErrorMessage</p>
+        }
+
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div asp-validation-summary="All" role="alert"></div>
+        }
+
+        @if (Model.Submitted)
+        {
+            <p role="status">Thank you! Your feedback has been sent.</p>
+        }
+        else if (Model.Feedback is not null)
+        {
+            <p>No sign-in is required. Please rate the session and speaker from 1 to 10.</p>
+            <form method="post">
+                <p>
+                    <label asp-for="Input.SessionRating">Session rating (required)</label>
+                    <input asp-for="Input.SessionRating" type="number" min="1" max="10" step="1" required />
+                    <span asp-validation-for="Input.SessionRating"></span>
+                </p>
+                <p>
+                    <label asp-for="Input.SpeakerRating">Speaker rating (required)</label>
+                    <input asp-for="Input.SpeakerRating" type="number" min="1" max="10" step="1" required />
+                    <span asp-validation-for="Input.SpeakerRating"></span>
+                </p>
+                <p>
+                    <label asp-for="Input.Comment">Comment or suggestion (optional)</label>
+                    <textarea asp-for="Input.Comment" maxlength="4000" rows="4"></textarea>
+                    <span asp-validation-for="Input.Comment"></span>
+                </p>
+                <button type="submit">Send feedback</button>
+            </form>
+        }
+    </main>
+</body>
+</html>

@@ -14,6 +14,9 @@ public sealed class VoteHostTests
     [InlineData("/auth/login")]
     [InlineData("/events")]
     [InlineData("/feedback")]
+    [InlineData("/Feedback.cshtml")]
+    [InlineData("/not-a-guid")]
+    [InlineData("/5ca91a95-85c1-4667-8354-2e5e25c4c750/extra")]
     public async Task UnimplementedRoutes_ReturnNotFoundWithoutRedirect(string path)
     {
         await using var factory = new WebApplicationFactory<Program>();
@@ -23,6 +26,7 @@ public sealed class VoteHostTests
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Null(response.Headers.Location);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]

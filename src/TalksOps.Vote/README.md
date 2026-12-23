@@ -1,6 +1,6 @@
 # TalksOps.Vote
 
-This .NET 10 Razor Pages application is the starting point for the separate anonymous feedback site. The voting page is not implemented yet; requests currently return 404. The existing public feedback page remains in `TalksOps.Web`.
+This .NET 10 Razor Pages application serves anonymous feedback at `/{sessionId}`. The server calls the Functions API to check availability and submit ratings; only a `201 Created` response confirms submission. The API remains authoritative for the voting window. Responses are not cached, and API errors and rate limiting are displayed without automatic retries. Other routes, including the root, return 404. The existing public feedback page remains in `TalksOps.Web` until its separate retirement task.
 
 Run the Functions API locally and start this project with:
 
