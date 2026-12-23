@@ -1,6 +1,6 @@
 # Source code guide
 
-`src` contains the six .NET 10 projects that implement TalksOps: domain and application services, AI event extraction, Azure Tables persistence, an HTTP Functions API, a typed API client, and a server-side Blazor web application. Together they support event/proposal workflows and public participant feedback.
+`src` contains the .NET 10 projects that implement TalksOps: domain and application services, AI event extraction, Azure Tables persistence, an HTTP Functions API, a typed API client, a server-side Blazor web application, and the initial Razor Pages feedback site.
 
 ## Project map
 
@@ -12,6 +12,7 @@
 | `TalksOps.ApiClient` | REST contracts and the typed HTTP client used by the web application. | [TalksOps.ApiClient](TalksOps.ApiClient/README.md) |
 | `TalksOps.Functions` | HTTP endpoints that call Core services; speaker routes use Function keys and participant feedback routes are anonymous. | [TalksOps.Functions](TalksOps.Functions/README.md) |
 | `TalksOps.Web` | Authenticated Blazor Server interface for event, proposal, calendar, and feedback management, including the annual Cost Management chart and summary; also serves the anonymous participant feedback page. | [TalksOps.Web](TalksOps.Web/README.md) |
+| `TalksOps.Vote` | Separate Razor Pages application scaffold for participant feedback; the voting page and Azure hosting are not yet implemented. | [TalksOps.Vote](TalksOps.Vote/README.md) |
 
 ## Class diagram
 
@@ -88,4 +89,4 @@ The Web page refreshes the feedback list, count, and rating averages after impor
 
 ## Local development
 
-See [TalksOps.Functions](TalksOps.Functions/README.md) for the local API and Azurite setup, and [TalksOps.Web](TalksOps.Web/README.md) for Web authentication and startup. The Web API base address must match the Functions host URL. Infrastructure provisioning and Azure deployment are documented in [infra/README.md](../infra/README.md).
+See [TalksOps.Functions](TalksOps.Functions/README.md) for the local API and Azurite setup, [TalksOps.Web](TalksOps.Web/README.md) for Web authentication and startup, and [TalksOps.Vote](TalksOps.Vote/README.md) for the separate feedback site scaffold. API base addresses must match the Functions host URL. Infrastructure provisioning and Azure deployment are documented in [infra/README.md](../infra/README.md).

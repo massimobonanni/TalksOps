@@ -1,6 +1,6 @@
 ![TalksOps](src/TalksOps.Web/wwwroot/images/TalksOps-logo.svg)
 
-TalksOps is a .NET 10 application for managing speaking events, session proposals, and an annual calendar. Its six projects separate the domain and services, Azure Tables persistence, the REST client and Functions API, the AI extraction implementation, and the server-side Blazor application.
+TalksOps is a .NET 10 application for managing speaking events, session proposals, and an annual calendar. Its projects separate the domain and services, Azure Tables persistence, the REST client and Functions API, the AI extraction implementation, the server-side Blazor application, and the initial Razor Pages feedback site.
 
 ## Features
 
@@ -24,6 +24,7 @@ TalksOps is a .NET 10 application for managing speaking events, session proposal
 - [Azure Tables persistence](src/TalksOps.Storage/README.md)
 - [Functions API](src/TalksOps.Functions/README.md)
 - [Blazor Server web application](src/TalksOps.Web/README.md)
+- [Razor Pages feedback site scaffold](src/TalksOps.Vote/README.md)
 
 ## Deploy with Azure Developer CLI
 
@@ -42,15 +43,18 @@ azd env set AZURE_LOCATION <azure-region>
 
 Required environment values are `AZURE_ENV_NAME` (created with the environment), `AZURE_PROJECT_NAME`, `AZURE_SUBSCRIPTION_ID`, `AZURE_LOCATION`, and `AZURE_PRINCIPAL_ID` (the deployment identity's object ID).
 
-Provision the Azure resources and deploy both services with `azd up`. For subsequent code-only updates, use `azd deploy`:
+The `vote` service is declared in `azure.yaml`, but its App Service is not yet included in the infrastructure. Until that is provisioned, deploy the existing `api` and `web` services individually rather than deploying all services.
+
+Provision the Azure resources and deploy the existing services with:
 
 ```powershell
-azd up -e talksops-dev
-azd deploy -e talksops-dev
+azd provision -e talksops-dev
+azd deploy api -e talksops-dev
+azd deploy web -e talksops-dev
 ```
 
 > [!NOTE]
-> If you receive an error during `azd up` related to a resource that already exists, try again the command
+> If you receive an error during `azd provision` related to a resource that already exists, try the command again.
 
 
 To remove the environment, including its Azure resources and tenant app registration, run:

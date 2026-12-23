@@ -29,3 +29,7 @@ services:
     project: src/TalksOps.Web
     language: csharp
     host: appservice
+  vote:
+    project: src/TalksOps.Vote
+    language: csharp
+    host: appservice
