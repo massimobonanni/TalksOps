@@ -10,4 +10,4 @@ dotnet run --project src/TalksOps.Vote
 
 The local HTTP profile listens on `http://localhost:5292`. The server-side named HTTP client `TalksOpsApi` uses `TalksOpsApi:BaseAddress` (default `http://localhost:7071/`); override it with the `TalksOpsApi__BaseAddress` environment variable when necessary. Use an absolute base URL ending in `/`. The project references `TalksOps.ApiClient` for its shared feedback contracts. It does not configure a Function key or user authentication.
 
-The `vote` service is declared in `azure.yaml`, but its App Service and API endpoint configuration still need to be provisioned in the later infrastructure task. No Azure deployment is performed by adding the service.
+The `vote` service is declared in `azure.yaml`. Bicep provisions its Linux App Service on the speaker app's shared plan and configures the Functions endpoint. Its default HTTPS hostname supplies the speaker app's public feedback base URL and the `FEEDBACK_PUBLIC_BASE_URL` output. Provisioning configuration alone does not deploy the application.
