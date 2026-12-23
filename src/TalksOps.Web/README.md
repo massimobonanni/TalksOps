@@ -124,7 +124,7 @@ The authenticated `/events/{eventId}/proposals/{proposalId}/feedback` page is li
 
 Set start/end local date-times and a named time zone (IANA IDs where supported). Existing UTC instants are displayed in the saved zone. Changing the zone keeps the entered wall times; saving converts them to UTC and requires start before end. Times skipped or repeated by daylight saving are rejected for correction. Saving reloads feedback, which is always shown newest first with UTC timestamps. A failed refresh is explicit and disables export until Refresh succeeds.
 
-Configure `Feedback:PublicBaseUrl` (or `Feedback__PublicBaseUrl`) on the Web server, for example `https://talksops.example.com` or `https://talksops.example.com/app`. The QR encodes this base plus `/feedback/{proposalId}`; it never uses request headers or the browser host. Only absolute HTTP(S) URLs without credentials, query or fragment are accepted. Missing/invalid configuration disables QR download with a visible error but does not block settings or feedback management. QRCoder generates PNG server-side without an external QR service or platform-specific drawing dependency. The participant Web page is implemented separately.
+Configure `Feedback:PublicBaseUrl` (or `Feedback__PublicBaseUrl`) on the Web server with the Vote site's public origin, for example `https://vote.example.com`. Bicep supplies the Vote app's HTTPS hostname. The link and QR use that origin plus `/{proposalId}`; any path in the configured base is ignored, and request headers or the browser host are never used. Only absolute HTTP(S) URLs without credentials, query or fragment are accepted. Missing/invalid configuration disables QR download with a visible error but does not block settings or feedback management. QRCoder generates PNG server-side without an external QR service or platform-specific drawing dependency. The participant Web page is implemented separately.
 
 **Export Feedback** exports an array containing only `sessionRating`, `speakerRating`, `comment` and the original `timestamp`, newest first. Empty feedback exports as `[]`. IDs, IP, user-agent and other request metadata are excluded. QR and JSON downloads reuse the existing stream download module, with explicit PNG/JSON MIME types.
 
@@ -171,7 +171,7 @@ Relevant settings (JSON or environment/user-secrets configuration):
 
 | Setting | Purpose |
 | --- | --- |
-| `Feedback:PublicBaseUrl` | Absolute public Web base URL used exclusively to build the feedback link and downloadable PNG QR. |
+| `Feedback:PublicBaseUrl` | Absolute Vote site base URL whose origin is used to build the feedback link and downloadable PNG QR. |
 | `TalksOpsApi:BaseAddress` | Functions host base URL; defaults to `http://localhost:7071/`. |
 | `TalksOpsApi:FunctionKey` | Optional server-side Function key sent as `x-functions-key`; configure only when the local host requires it. |
 | `Features:AiExtraction` | Shows or hides the extraction dropdown beside **New event** on the Events page. Defaults to `false` in both `appsettings.json` and `appsettings.Development.json`; enable it only when the Functions backend is configured for extraction. |

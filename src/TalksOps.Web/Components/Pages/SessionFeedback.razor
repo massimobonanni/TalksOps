@@ -294,7 +294,7 @@ else
             return;
         }
 
-        this.PublicUrl = $"{uri.AbsoluteUri.TrimEnd('/')}/feedback/{proposalId:D}";
+        this.PublicUrl = $"{uri.GetLeftPart(UriPartial.Authority)}/{proposalId:D}";
         // QRCoder generates PNG without platform-specific System.Drawing or an external QR service.
         using var data = QRCodeGenerator.GenerateQrCode(this.PublicUrl, QRCodeGenerator.ECCLevel.M);
         using var png = new PngByteQRCode(data);
