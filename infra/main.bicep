@@ -18,7 +18,7 @@ param feedbackTableName string = 'SessionsFeedback'
 param webPlanSku string = 'B1'
 
 @description('Enable the AI event extraction UI. Disabled by default.')
-param aiExtractionEnabled bool = false
+param aiExtractionEnabled bool = true
 
 @description('Number of event extraction requests allowed per user in each rate-limit window.')
 @minValue(1)
