@@ -5,6 +5,17 @@ infra:
   path: infra
 
 hooks:
+  prepackage:
+    windows:
+      shell: pwsh
+      run: ./scripts/azd/set-package-version.ps1
+      interactive: false
+      continueOnError: false
+    posix:
+      shell: sh
+      run: ./scripts/azd/set-package-version.sh
+      interactive: false
+      continueOnError: false
   postprovision:
     windows:
       shell: pwsh

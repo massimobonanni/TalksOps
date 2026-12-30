@@ -2,6 +2,12 @@
 
 `TalksOps.Functions` is the .NET 10 isolated-worker HTTP API. It validates incoming request shapes, initializes a per-invocation user context for speaker operations, delegates business rules to `TalksOps.Core`, and maps domain records to `TalksOps.ApiClient` contracts. HTTP triggers use Function-level authorization except the anonymous participant feedback endpoints.
 
+## Package version
+
+The API assembly and its referenced solution libraries receive the shared `<major>.YYMM.DD.<revision>` version during AZD packaging. The major defaults to `1`, and the UTC daily revision is maintained per AZD environment. Package all services together with `azd package --all -e <environment>` when their versions must match, then deploy the API ZIP with `azd deploy api -e <environment> --from-package <api-zip-path>`.
+
+The hook uses PowerShell 7 on Windows and `sh` on Linux/macOS, does not create commits, and requires serialized packaging per environment. See [package versioning](../../README.md#package-versions) for configuration and local-build behavior, and the [ordered deployment procedure](../../infra/README.md#ordered-vote-smoke-test-and-web-cutover) before deploying.
+
 ## Class diagram
 
 ```mermaid

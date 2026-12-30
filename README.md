@@ -28,7 +28,7 @@ TalksOps is a .NET 10 application for managing speaking events, session proposal
 
 ## Deploy with Azure Developer CLI
 
-Install a current stable version of the [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) before deploying. This repository does not pin a minimum version; confirm the installed version with `azd version`. You also need the .NET 10 SDK, Azure CLI, and Bicep CLI; see the [infrastructure guide](infra/README.md) for Azure permissions and other prerequisites.
+Install a current stable version of the [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) before deploying. This repository does not pin a minimum version; confirm the installed version with `azd version`. You also need the .NET 10 SDK, Azure CLI, Bicep CLI, and PowerShell 7 (`pwsh`) on Windows or a POSIX shell (`sh`) on Linux/macOS for the packaging hook; see the [infrastructure guide](infra/README.md) for Azure permissions and other prerequisites.
 
 Sign in, create an AZD environment, and set its required values. `AZURE_ENV_NAME` is set by `azd env new`; the deployment identity must be allowed to create role assignments.
 
@@ -47,11 +47,14 @@ The `api`, `vote`, and `web` services are declared in `azure.yaml`. Bicep provis
 
 ```powershell
 azd provision -e talksops-dev
-azd deploy api -e talksops-dev
-azd deploy vote -e talksops-dev
+azd package --all -e talksops-dev --output-path .\.artifacts\packages
+azd deploy api -e talksops-dev --from-package <api-zip-path>
+azd deploy vote -e talksops-dev --from-package <vote-zip-path>
 # Smoke-test Vote before proceeding.
-azd deploy web -e talksops-dev
+azd deploy web -e talksops-dev --from-package <web-zip-path>
 ```
+
+Replace the ZIP placeholders with the corresponding paths printed by `azd package`. Deploying those packages preserves their shared version without rebuilding.
 
 The Vote URL uses the Azure-provided HTTPS hostname and `/{sessionId}`. Old speaker-site feedback URLs return 404 without redirect and previously distributed QR codes must be regenerated. See the [ordered smoke test and cutover procedure](infra/README.md#ordered-vote-smoke-test-and-web-cutover) for endpoint checks and the concurrent test of the existing rate limit.
 
@@ -62,6 +65,37 @@ azd down -e talksops-dev
 ```
 
 This teardown deletes the provisioned data as well. Review the target subscription and data-retention requirements first. For the full deployment lifecycle, hook behavior, and required permissions, see the [infrastructure guide](infra/README.md).
+
+### Package versions
+
+The global `prepackage` hook selects `scripts/azd/set-package-version.ps1` with [PowerShell 7 (`pwsh`)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) on Windows and `scripts/azd/set-package-version.sh` with the standard POSIX shell and utilities (`date`, `awk`, and `sed`) on Linux/macOS. PowerShell is not required on POSIX. Both scripts reserve one version per packaging invocation and AZD environment, shared by every service and referenced solution library built during that invocation. They do not create commits or modify tracked version files.
+
+Versions use `<major>.YYMM.DD.<revision>`, for example `1.2612.30.2`. The date is UTC and the revision starts at `1` each day. Set the optional major version with:
+
+```powershell
+azd env set MAJOR_VERSION 2 -e talksops-dev
+azd package --all -e talksops-dev
+```
+
+`MAJOR_VERSION` defaults to `1` when unset and must be an integer from `0` to `65534`. AZD stores `PACKAGE_DATE` (`yyyyMMdd`) and `PACKAGE_REVISION` in the selected environment; these are managed by the hook and should not be edited or reset manually. The revision is reserved before building, so failed packages leave gaps rather than reusing a version. Invalid state, a date in the future, a failed AZD update, or exceeding revision `65534` stops packaging.
+
+**Serialize packaging for each environment.** AZD environment updates do not provide an atomic counter across concurrent invocations. Separate environments have independent sequences and can produce the same version. A separate service-packaging invocation reserves a new revision; use `azd package --all` when all services must share one version.
+
+The generated MSBuild properties live in the already ignored `.azure/<environment>/package-version.props`. Release builds with `AZURE_ENV_NAME` set import only that environment's properties; a missing file fails the build. Normal Debug builds, and builds without `AZURE_ENV_NAME`, retain the development version (`1.0.0-dev` in the footer). Unset `AZURE_ENV_NAME` when making a local Release build that should not reuse the environment's last reserved version.
+
+`AssemblyVersion`, `FileVersion`, and `Version` use numeric components (for example `1.2701.5.2`). `InformationalVersion` preserves the two-digit day (`1.2701.05.2`) and is displayed next to the repository link in the Web footer. These versions identify deployment artifacts, not strictly three-component SemVer NuGet packages.
+
+Run the hook's regression tests without changing a real AZD environment. On Windows:
+
+```powershell
+pwsh -NoProfile -File .\tests\scripts\PackageVersion.Tests.ps1
+```
+
+On Linux/macOS:
+
+```sh
+sh ./tests/scripts/PackageVersion.Tests.sh
+```
 
 ## Architecture
 

@@ -89,6 +89,8 @@ Usernames are mutable and can be reassigned, and they are not guaranteed unique 
 
 The shared layout, router, error/not-found pages, and static assets are under `Components`. `Counter.razor` and `Weather.razor` are template/demo pages and are not part of the primary TalksOps workflows.
 
+The shared footer shows the Web assembly's informational version beside the GitHub repository link, without any Git metadata suffix. AZD packaging embeds an environment-specific `<major>.YYMM.DD.<revision>` version; normal local builds display `1.0.0-dev`. See [package versioning](../../README.md#package-versions) for configuration and counter behavior.
+
 The calendar details dialog shows event location, dates, websites, call-for-papers deadline, itemized costs and, when non-blank, the full multiline event notes, followed by every proposal's title, abstract, notes, submission date and current status. Each proposal links to feedback management; the dialog itself does not offer editing or status changes. Details are refreshed on each opening; calendar links and status indicators retain their existing behavior.
 
 Within each month, events with overlapping dates are grouped inside a single red outline, including events sharing only their start/end day and chains of overlapping events. Events spanning multiple months or years appear in each applicable month of the selected year; the outline groups only the events visible in that month. Individual event status borders and proposal indicators are unchanged.

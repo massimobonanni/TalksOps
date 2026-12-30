@@ -90,3 +90,13 @@ The Web page refreshes the feedback list, count, and rating averages after impor
 ## Local development
 
 See [TalksOps.Functions](TalksOps.Functions/README.md) for the local API and Azurite setup, [TalksOps.Web](TalksOps.Web/README.md) for Web authentication and startup, and [TalksOps.Vote](TalksOps.Vote/README.md) for the separate feedback site scaffold. API base addresses must match the Functions host URL. Infrastructure provisioning and Azure deployment are documented in [infra/README.md](../infra/README.md).
+
+## Shared build and package versions
+
+[Directory.Build.props](../Directory.Build.props) centralizes version properties for all source projects. The global AZD `prepackage` hook uses PowerShell 7 on Windows and `sh` on Linux/macOS to reserve an environment-specific `<major>.YYMM.DD.<revision>` version using the UTC date and a daily counter. `MAJOR_VERSION` defaults to `1`; AZD maintains `PACKAGE_DATE` and `PACKAGE_REVISION`. The hook writes ignored properties to `.azure/<environment>/package-version.props`, which Release builds import when `AZURE_ENV_NAME` is set.
+
+Use `azd package --all -e <environment>` to stamp the services and their referenced solution libraries with one shared version. Separate packaging invocations reserve separate revisions; serialize them for each environment. No commit is created, and failed packaging attempts can leave gaps in the sequence. Deploy the generated ZIPs with `--from-package` to preserve their embedded version without rebuilding.
+
+Normal local builds use the informational version `1.0.0-dev`; a local Release build with `AZURE_ENV_NAME` set instead requires and reuses that environment's generated properties. Only the speaker Web app displays the version in its footer. Assembly and file versions use numeric components, while the informational version preserves the two-digit day for display.
+
+See [package versioning](../README.md#package-versions) for configuration, limits, and regression tests, and the [infrastructure guide](../infra/README.md#ordered-vote-smoke-test-and-web-cutover) for the ordered deployment procedure.

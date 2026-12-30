@@ -4,5 +4,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>14.0</LangVersion>
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)-dev</InformationalVersion>
+    <_TalksOpsPackageVersionFile Condition="'$(Configuration)' == 'Release' and '$(AZURE_ENV_NAME)' != ''">$(MSBuildThisFileDirectory).azure\$(AZURE_ENV_NAME)\package-version.props</_TalksOpsPackageVersionFile>
   </PropertyGroup>
+  <Import Project="$(_TalksOpsPackageVersionFile)" Condition="'$(_TalksOpsPackageVersionFile)' != '' and Exists('$(_TalksOpsPackageVersionFile)')" />
+  <Target Name="ValidateTalksOpsPackageVersion" BeforeTargets="PrepareForBuild" Condition="'$(_TalksOpsPackageVersionFile)' != ''">
+    <Error Condition="!Exists('$(_TalksOpsPackageVersionFile)')" Text="The package version for AZD environment '$(AZURE_ENV_NAME)' is missing. Run azd package to generate it, or unset AZURE_ENV_NAME for a local development build." />
+  </Target>
 </Project>

@@ -35,7 +35,7 @@ Session-level **Export Feedback** and **Import Feedback** reuse the existing Web
 
 ## Prerequisites
 
-- .NET 10 SDK, Azure CLI, Azure Developer CLI, and Bicep CLI.
+- .NET 10 SDK, Azure CLI, Azure Developer CLI, Bicep CLI, and PowerShell 7 (`pwsh`) on Windows or a POSIX shell (`sh`) on Linux/macOS for the packaging hook.
 - An Azure subscription and region in which the selected App Service, Flex Consumption, Storage, Key Vault, and monitoring resources are available.
 - The selected region must support the Microsoft Foundry account and `gpt-4.1-nano` Global Standard deployment. Model availability does not guarantee subscription quota or deployment capacity; check both for the target subscription before provisioning.
 - AZD permissions to deploy at subscription scope, create the resource group, and create its resources and role assignments. The deployment identity is granted Key Vault Secrets Officer on the new vault by Bicep.
@@ -75,10 +75,13 @@ For a combined service deploy, `azure.yaml` declares `vote` as using `web`, so a
 ```powershell
 $environment = "talksops-dev"
 azd provision -e $environment
+azd package --all -e $environment --output-path .\.artifacts\packages
 # Only for a new environment or an environment without a deployed Functions app:
-azd deploy api -e $environment
-azd deploy vote -e $environment
+azd deploy api -e $environment --from-package <api-zip-path>
+azd deploy vote -e $environment --from-package <vote-zip-path>
 ```
+
+Replace the ZIP placeholders with the service package paths printed by `azd package`. Package all services once and deploy those ZIPs to preserve their shared version throughout the cutover.
 
 Before deploying `web`, smoke-test the provisioned Vote hostname (use a session ID whose feedback window is open):
 
@@ -107,12 +110,14 @@ For an Azure concurrency check, use a disposable open session and observe the ex
 Only after Vote passes these checks, deploy the speaker app so its generated links and QR codes switch to the Vote hostname and its legacy public route is retired:
 
 ```powershell
-azd deploy web -e $environment
+azd deploy web -e $environment --from-package <web-zip-path>
 ```
 
 Finally verify speaker sign-in, that the shared link and decoded QR use `https://<vote-hostname>/<sessionId>`, and that the legacy speaker `/feedback/{sessionId}` route remains `404`. Do not deploy all services together during this cutover.
 
 ### AZD lifecycle hooks
+
+The global `prepackage` hook runs `scripts/azd/set-package-version.ps1` through PowerShell 7 on Windows or `scripts/azd/set-package-version.sh` through `sh` on Linux/macOS, following the same platform-specific structure as the identity hooks. Both implementations reserve a daily UTC revision in the selected AZD environment and generate ignored MSBuild properties shared by the services being packaged. The Web footer displays the embedded version. Packaging must be serialized per environment; failed packaging attempts consume a revision. See [package versioning](../README.md#package-versions) for configuration, local-build behavior, and isolated regression tests. Use an explicit `azd package` step and deploy the resulting ZIPs with `--from-package` to avoid rebuilding during deployment.
 
 After Bicep provisions the Azure resources, the `postprovision` hook runs `configure-identity.ps1` on Windows or `configure-identity.sh` on POSIX. It uses the `AZURE_AD_APP_DISPLAY_NAME` output to create or update the tenant-scoped app registration for personal Microsoft accounts, configure the `/signin-oidc` redirect URI, and ensure its service principal exists. It saves the registration's nonsecret client ID as `AZURE_AD_APP_CLIENT_ID` in the AZD environment so the teardown hook can still identify it after Bicep outputs are gone. If the `web-client-secret` Key Vault secret is missing, the hook creates a client credential and stores it there; it then configures the Web App to use the Key Vault reference. The credential itself is not printed or stored in AZD outputs. This hook runs before the API and web app are deployed, so the login settings are ready when the frontend starts.
 
@@ -126,8 +131,10 @@ For a provisioning-only review, run `azd provision -e talksops-dev` after choosi
 
 ```powershell
 az bicep build --file infra/main.bicep
-azd package
+azd package --all -e talksops-dev
 ```
+
+The packaging command is not read-only: it reserves a new daily revision in the explicitly selected AZD environment, including when packaging later fails. To check either versioning script without changing an environment, run the platform-specific [isolated regression tests](../README.md#package-versions) from the repository root instead.
 
 Review the deployment plan and outputs before provisioning. `API_ENDPOINT_URL`, `WEB_ENDPOINT_URL`, resource names, and the app-registration display name are nonsecret outputs. `.azure/`, local Function settings, Terraform state, and plan files are ignored by Git.
 
